@@ -1,4 +1,4 @@
-module divider #(
+module sequential_unsigned_divider #(
     parameter int B_DEPTH = 10
 )(
     input  logic                 CLK, RST,
