@@ -16,7 +16,8 @@ def divide(num, den):
         num_shift = num_shift << 1
 
     print(f"NUM {num}\nDEN {den}\nQUO {quotient_acc}\nREM {remainder_acc}")
-
+    if (den*quotient_acc+remainder_acc != num):
+        raise Exception
 
 for den in range (1,1000):
     for num in range (den, 1000+den):
