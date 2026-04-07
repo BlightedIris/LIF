@@ -11,7 +11,7 @@ module core #(
     logic [B_DEPTH - 1: 0] Q0, Q1, Q2;
     assign sOUT = (Q0 > THRESH);
 
-    charge_calc CC(
+    charge_calc CC( // TODO Add flags for "ready and start"
         .CLK(CLK),
         .sIN(sIN),
 
@@ -31,7 +31,7 @@ module core #(
             Q1 <= Q2 + BIAS - RECOIL;
             Q2 <= Q2 + BIAS;
         end else begin
-            if (Q0) begin
+            if (Q0) begin // TODO Get rid of this and use a flag
                 if (Q0 > THRESH) begin
                     Q0 <= '0;
                     Q1 <= '0;

@@ -21,7 +21,7 @@ module sequential_unsigned_divider #(
             quotient_acc  <= '0;
             count         <= '0;
         end else begin
-            end else if (NUM != 0 && DEN !=0) begin
+            end else if (NUM != 0 && DEN !=0) begin // TODO replace with flags instead
                 if (rem_trial >= {1'b0, DEN}) begin
                     remainder_acc <= rem_trial - {1'b0, DEN};
                     quotient_acc  <= (quotient_acc << 1) | 1'b1;
@@ -34,8 +34,8 @@ module sequential_unsigned_divider #(
                 count     <= count + 1;
 
                 if (count == B_DEPTH - 1) begin
-                    QUOTIENT  <= quotient_acc; // will be fully shifted next cycle
-                    REMAINDER <= rem_trial >= {1'b0, DEN}
+                    QUOTIENT  <= quotient_acc;
+                    REMAINDER <= rem_trial >= {1'b0, DEN} // TODO Figure out what to do with remainder
                                  ? rem_trial - {1'b0, DEN}
                                  : rem_trial;
                 end
