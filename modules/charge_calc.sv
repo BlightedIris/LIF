@@ -1,21 +1,14 @@
-// TODO: Consider how to exploit the remainder to create a leaking phase
-// This is because when using only integers, there will be a point where the division only returns the remainder
-// since the denominator is greater than the numerator
-
 module charge_calc #(
     parameter int B_DEPTH = 12,
     parameter int DECAY = 8, // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
 )(                           // Please use pow2 only! Makes the algo much more efficient!
     input logic sIN, CLK, RST,
-    input logic [B_DEPTH-1:0] Q1, Q2,
+    input logic [B_DEPTH-1:0] Q1, BIAS,
 
     output logic [B_DEPTH-1: 0] sOUT
 );
     // Output
-    assign sOUT = Q2 >= THRESH;
-
-    // Local
-    logic [B_DEPTH-1:0] cycle;
+    assign sOUT = Q1 >= THRESH;
 
     // Reset Conditions
     logic rst;
@@ -33,16 +26,9 @@ module charge_calc #(
             READY   <= '0;
             cycle   <= '0;
         end else if (sIN) begin
-            Q2      <= Q1 + BIAS;
-            Q1      <= Q1 + BIAS - RECOIL;
-        end else if (valid) begin
-            // TODO If ((ratio == 0) && remainder > 0) then do something?
-            Q2      <= Q1;
-            Q1      <= (Q1 >= ratio) ? Q1 - {DECAY'b0, Q1[B_DEPTH-DECAY:0]} : '0;
-            cycle   <= cycle + 1;
+            Q1      <= Q1 + BIAS;
         end else begin
-            start   <= '1;
-        end
+            Q1      <= (Q1 >= ratio) ? Q1 - {DECAY'b0, Q1[B_DEPTH-DECAY:0]} : '0;
     end
 
 endmodule
