@@ -1,3 +1,7 @@
+// TODO: Consider how to exploit the remainder to create a leaking phase
+// This is because when using only integers, there will be a point where the division only returns the remainder
+// since the denominator is greater than the numerator
+
 module charge_calc #(
     parameter int B_DEPTH = 16,
     parameter int DECAY = 8, // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
@@ -51,7 +55,8 @@ module charge_calc #(
             READY   <= 1'b0;
         end else begin
             if (valid) begin
-                Q0        <= (Q1 >= ratio) ? Q1 - ratio : '0; // TODO Probably can do something with remainder here?
+                // TODO If ((ratio == 0) && remainder > 0) then do something?
+                Q0        <= (Q1 >= ratio) ? Q1 - ratio : '0;
                 READY     <= 1'b1;
                 clr       <= 1'b1;
             end else begin
