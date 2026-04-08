@@ -20,17 +20,6 @@ module charge_calc #(
     assign rst = sIN || RST || clr;
     assign start = !rst && !valid
 
-    cycle_counter CC (
-        // Sync
-        .CLK(CLK),
-
-        // Flag
-        .RST(rst),
-
-        // Output
-        .CYCLE(cycle)
-    );
-
     sequential_unsigned_divider div (
         // Sync
         .CLK(CLK),
@@ -53,6 +42,7 @@ module charge_calc #(
         if (rst) begin
             Q0      <= '0;
             READY   <= 1'b0;
+            cycle   <= '0;
         end else begin
             if (valid) begin
                 // TODO If ((ratio == 0) && remainder > 0) then do something?
@@ -63,6 +53,7 @@ module charge_calc #(
                 clr       <= 1'b0;
                 READY   <= 1'b0;
                 Q0        <= '0;
+                cycle <= cycle + 1;
             end
         end
     end
