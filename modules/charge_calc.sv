@@ -39,7 +39,7 @@ module charge_calc #(
             // TODO If ((ratio == 0) && remainder > 0) then do something?
             Q2      <= Q1;
             Q1      <= (Q1 >= ratio) ? Q1 - {DECAY'b0, Q1[B_DEPTH-DECAY:0]} : '0;
-            cycle   <= cycle + 1;z
+            cycle   <= cycle + 1;
         end else begin
             start   <= '1;
         end
