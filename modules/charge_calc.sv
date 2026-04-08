@@ -22,9 +22,6 @@ module charge_calc #(
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst) begin
             Q1      <= '0;
-            Q2      <= '0;
-            READY   <= '0;
-            cycle   <= '0;
         end else if (sIN) begin
             Q1      <= Q1 + BIAS;
         end else begin
