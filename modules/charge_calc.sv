@@ -9,16 +9,18 @@ module charge_calc #(
     input logic sIN, CLK, RST,
     input logic [B_DEPTH-1:0] Q1, Q2,
 
-    output logic READY,
-    output logic [B_DEPTH-1: 0] Q0, REM
+    output logic [B_DEPTH-1: 0] sOUT
 );
 
-    logic clr, start, valid;
+    logic start, valid;
     logic [B_DEPTH-1:0] cycle, ratio;
 
     logic rst;
-    assign rst = sIN || RST || clr;
-    assign start = !rst && !valid
+    assign rst = sOUT || RST;
+
+    assign start = !rst && !valid;
+
+    assign sOUT = Q2 >= THRESH;
 
     sequential_unsigned_divider div (
         // Sync
@@ -40,21 +42,18 @@ module charge_calc #(
 
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst) begin
-            Q0      <= '0;
-            READY   <= 1'b0;
+            Q1      <= '0;
+            Q2      <= '0;
+            READY   <= '0;
             cycle   <= '0;
-        end else begin
-            if (valid) begin
-                // TODO If ((ratio == 0) && remainder > 0) then do something?
-                Q0        <= (Q1 >= ratio) ? Q1 - ratio : '0;
-                READY     <= 1'b1;
-                clr       <= 1'b1;
-            end else begin
-                clr       <= 1'b0;
-                READY   <= 1'b0;
-                Q0        <= '0;
-                cycle <= cycle + 1;
-            end
+        end else if (sIN) begin
+            Q2 <= Q1 + BIAS;
+            Q1 <= Q1 + BIAS - RECOIL;
+        end else if (valid) begin
+            // TODO If ((ratio == 0) && remainder > 0) then do something?
+            Q2 <= Q1;
+            Q1 <= (Q1 >= ratio) ? Q1 - ratio : '0;
+            cycle <= cycle + 1;
         end
     end
 
