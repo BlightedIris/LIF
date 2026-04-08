@@ -17,12 +17,14 @@ module charge_calc #(
     logic rst;
     assign rst = sOUT || RST;
 
+    localparam DECAY_SHIFT = $clog2(DECAY);
+
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst)
             q1 <= '0;
         else if (sIN)
             q1 <= q1 + BIAS;
         else
-            q1 <= q1 - {$clog2(DECAY)'b0, q1[B_DEPTH-DECAY:0]};
+            q1 <= q1 - (q1 >> DECAY_SHIFT);
     end
 endmodule
