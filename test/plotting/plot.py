@@ -1,7 +1,7 @@
 import re
 import matplotlib.pyplot as plt
 
-LOG_FILE = "./test/plotting/log.log"
+LOG_FILE = "./test/plotting/log2.log"
 
 time_vals = []
 sIN_vals  = []

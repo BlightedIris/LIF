@@ -15,6 +15,7 @@ module charge_calc #(
     // Output
     logic [B_DEPTH-1:0] q1;
     logic fired;
+    
     always_ff @(posedge CLK) begin
         fired <= (q1 >= THRESH[B_DEPTH-1:0]);
     end

@@ -5,8 +5,8 @@ module charge_calc_tb;
     // Parameters
     localparam int B_DEPTH = 12;
     localparam int DECAY   = 8;
-    localparam int BIAS    = 1000;
-    localparam int THRESH  = 4000;
+    localparam int BIAS    = 500;
+    localparam int THRESH  = 2000;
     localparam int CLK_PERIOD = 10;
 
     // DUT signals
@@ -37,8 +37,8 @@ module charge_calc_tb;
 
     // Monitor
     initial begin
-        $monitor("[%0t] sIN=%b sOUT=%b q1=%0d",
-            $time, sIN, sOUT, dut.q1);
+        $monitor("[%0t] sIN=%b sOUT=%b q1=%0d fired=%b",
+            $time, sIN, sOUT, dut.q1, dut.fired);
     end
 
     initial begin
