@@ -3,7 +3,7 @@
 // since the denominator is greater than the numerator
 
 module charge_calc #(
-    parameter int B_DEPTH = 16,
+    parameter int B_DEPTH = 12,
     parameter int DECAY = 8, // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
 )(                           // Please use pow2 only! Makes the algo much more efficient!
     input logic sIN, CLK, RST,
