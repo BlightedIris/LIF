@@ -14,11 +14,6 @@ module charge_calc #(
     logic rst;
     assign rst = sOUT || RST;
 
-    // Division stuff
-    logic start, valid;
-    assign start = !rst && !valid;
-    logic [B_DEPTH-1:0] ratio;
-
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst) begin
             Q1      <= '0;
