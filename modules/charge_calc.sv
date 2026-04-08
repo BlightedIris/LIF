@@ -1,10 +1,12 @@
 module charge_calc #(
-    parameter int B_DEPTH = 12,
-    parameter int DECAY = 8, // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
-)(                           // Please use pow2 only! Makes the algo much more efficient!
-    input logic sIN, CLK, RST,
-    input logic [B_DEPTH-1:0] BIAS,
 
+    parameter int B_DEPTH = 12,
+    // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
+    parameter int DECAY = 8, // Please use pow2 only! Makes the algo much more efficient!
+    parameter int BIAS = 1000,
+    parameter int THRESH = 4000
+)(
+    input logic sIN, CLK, RST,
     output logic [B_DEPTH-1: 0] sOUT
 );
     // Output
@@ -23,5 +25,4 @@ module charge_calc #(
         else
             q1 <= (q1 >= ratio) ? q1 - {DECAY'b0, q1[B_DEPTH-DECAY:0]} : '0;
     end
-
 endmodule
