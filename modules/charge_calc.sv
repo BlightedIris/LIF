@@ -23,6 +23,6 @@ module charge_calc #(
         else if (sIN)
             q1 <= q1 + BIAS;
         else
-            q1 <= (q1 >= ratio) ? q1 - {DECAY'b0, q1[B_DEPTH-DECAY:0]} : '0;
+            q1 <= q1 - {$clog2(DECAY)'b0, q1[B_DEPTH-DECAY:0]};
     end
 endmodule
