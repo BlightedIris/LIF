@@ -8,7 +8,7 @@ module charge_calc #(
     output logic [B_DEPTH-1: 0] sOUT
 );
     // Output
-    logic [B_DEPTH-1:0] q1
+    logic [B_DEPTH-1:0] q1;
     assign sOUT = q1 >= THRESH;
 
     // Reset Conditions
@@ -16,12 +16,12 @@ module charge_calc #(
     assign rst = sOUT || RST;
 
     always_ff @(posedge CLK or posedge sIN) begin
-        if (rst) begin
-            q1      <= '0;
-        end else if (sIN) begin
-            q1      <= q1 + BIAS;
-        end else begin
-            q1      <= (q1 >= ratio) ? q1 - {DECAY'b0, q1[B_DEPTH-DECAY:0]} : '0;
+        if (rst)
+            q1 <= '0;
+        else if (sIN)
+            q1 <= q1 + BIAS;
+        else
+            q1 <= (q1 >= ratio) ? q1 - {DECAY'b0, q1[B_DEPTH-DECAY:0]} : '0;
     end
 
 endmodule
