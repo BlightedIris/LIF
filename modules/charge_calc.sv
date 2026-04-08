@@ -11,34 +11,20 @@ module charge_calc #(
 
     output logic [B_DEPTH-1: 0] sOUT
 );
+    // Output
+    assign sOUT = Q2 >= THRESH;
 
-    logic start, valid;
-    logic [B_DEPTH-1:0] cycle, ratio;
+    // Local
+    logic [B_DEPTH-1:0] cycle;
 
+    // Reset Conditions
     logic rst;
     assign rst = sOUT || RST;
 
+    // Division stuff
+    logic start, valid;
     assign start = !rst && !valid;
-
-    assign sOUT = Q2 >= THRESH;
-
-    sequential_unsigned_divider div (
-        // Sync
-        .CLK(CLK),
-
-        // Flags
-        .RST(rst),
-        .START(start),
-        .VALID(valid),
-
-        // Operators
-        .NUM({Q2, $clog2(decay)'b0}),
-        .DEN(cycle + (DECAY ** 2)),
-
-        // Outputs
-        .QUOTIENT(ratio),
-        .REMAINDER(REM)
-    );
+    logic [B_DEPTH-1:0] ratio;
 
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst) begin
@@ -47,13 +33,15 @@ module charge_calc #(
             READY   <= '0;
             cycle   <= '0;
         end else if (sIN) begin
-            Q2 <= Q1 + BIAS;
-            Q1 <= Q1 + BIAS - RECOIL;
+            Q2      <= Q1 + BIAS;
+            Q1      <= Q1 + BIAS - RECOIL;
         end else if (valid) begin
             // TODO If ((ratio == 0) && remainder > 0) then do something?
-            Q2 <= Q1;
-            Q1 <= (Q1 >= ratio) ? Q1 - ratio : '0;
-            cycle <= cycle + 1;
+            Q2      <= Q1;
+            Q1      <= (Q1 >= ratio) ? Q1 - {DECAY'b0, Q1[B_DEPTH-DECAY:0]} : '0;
+            cycle   <= cycle + 1;z
+        end else begin
+            start   <= '1;
         end
     end
 
