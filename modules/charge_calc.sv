@@ -7,23 +7,28 @@ module charge_calc #(
     parameter int THRESH = 4000
 )(
     input logic sIN, CLK, RST,
-    output logic [B_DEPTH-1: 0] sOUT
+    output logic sOUT
 );
+    // Vars
+    localparam DECAY_SHIFT = $clog2(DECAY);
+
     // Output
     logic [B_DEPTH-1:0] q1;
-    assign sOUT = q1 >= THRESH;
+    logic fired;
+    always_ff @(posedge CLK) begin
+        fired <= (q1 >= THRESH[B_DEPTH-1:0]);
+    end
+    assign sOUT = fired;
 
     // Reset Conditions
     logic rst;
-    assign rst = sOUT || RST;
-
-    localparam DECAY_SHIFT = $clog2(DECAY);
+    assign rst = fired || RST;
 
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst)
             q1 <= '0;
         else if (sIN)
-            q1 <= q1 + BIAS;
+            q1 <= q1 + BIAS[B_DEPTH-1:0];
         else
             q1 <= q1 - (q1 >> DECAY_SHIFT);
     end
