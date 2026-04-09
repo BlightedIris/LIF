@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-module charge_calc_tb;
+module neuron_tb;
 
     // Parameters
     localparam int B_DEPTH = 12;
@@ -13,7 +13,7 @@ module charge_calc_tb;
     logic CLK, RST, sIN, sOUT;
 
     // DUT instantiation
-    charge_calc #(
+    neuron #(
         .B_DEPTH(B_DEPTH),
         .DECAY(DECAY),
         .BIAS(BIAS),
