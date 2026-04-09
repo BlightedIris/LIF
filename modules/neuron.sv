@@ -1,4 +1,4 @@
-module charge_calc #(
+module neuron #(
 
     parameter int B_DEPTH = 12,
     // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
@@ -14,16 +14,13 @@ module charge_calc #(
 
     // Output
     logic [B_DEPTH-1:0] q1;
-    logic fired;
-    
-    always_ff @(posedge CLK) begin
-        fired <= (q1 >= THRESH[B_DEPTH-1:0]);
-    end
-    assign sOUT = fired;
 
+    always_comb begin
+        sOUT <= (q1 >= THRESH[B_DEPTH-1:0]);
+    end
     // Reset Conditions
     logic rst;
-    assign rst = fired || RST;
+    assign rst = sOUT || RST;
 
     always_ff @(posedge CLK or posedge sIN) begin
         if (rst)
