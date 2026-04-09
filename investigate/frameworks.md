@@ -1,3 +1,4 @@
 |Framework|Reason|Notes|
 |---------|------|-----|
-|[Brian2](https://brian2.readthedocs.io/en/stable/)| Framework for training Spiking Neural Networks|
+|[Brian2](https://brian2.readthedocs.io/en/stable/)| Framework for emulating SNNs & Brain dynamics| Not sure if this is the way we want to go to be completely honest. It might be cool to do stuff here to explore different behaviours of small topological features, but how this then will be translated into a tranable network is not clear and the methods are also not easy|
+|[Norse](https://norse.github.io/norse/)| Framework for training SNNs based on modern ML techniques | This is best for training a network. Not sure how we can get to a topology that works or if that's something we can bypass by the fact this produces a sparse network. Will have to learn about these two and get started |
