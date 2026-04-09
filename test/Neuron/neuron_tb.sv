@@ -37,8 +37,8 @@ module neuron_tb;
 
     // Monitor
     initial begin
-        $monitor("[%0t] sIN=%b sOUT=%b q1=%0d fired=%b",
-            $time, sIN, sOUT, dut.q1, dut.fired);
+        $monitor("[%0t] sIN=%b sOUT=%b q1=%0d",
+            $time, sIN, sOUT, dut.q1);
     end
 
     initial begin
