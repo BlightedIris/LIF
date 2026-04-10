@@ -2,3 +2,4 @@ work
 *.ini
 *.wlf
 .venv
+.*
