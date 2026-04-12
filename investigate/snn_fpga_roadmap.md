@@ -1,4 +1,5 @@
 # SNN FPGA Project — Summary & Roadmap
+Link to the [chat](https://claude.ai/share/ba83dea2-66eb-430b-ae8a-8c0ea4c404b7)
 
 ## Architecture Decisions (Settled)
 
