@@ -43,3 +43,4 @@ axes[2].grid(True, alpha=0.3)
 plt.tight_layout()
 plt.savefig("lif_plot.png", dpi=150)
 plt.show()
+
