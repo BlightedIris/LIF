@@ -1,11 +1,13 @@
 `timescale 1ns/1ps
 
+//vsim -voptargs="+acc" work.neuron_tb
+
 module neuron_tb;
 
     // Parameters
     localparam int B_DEPTH = 12;
     localparam int DECAY   = 8;
-    localparam int BIAS    = 500;
+    localparam int WEIGHT    = 500;
     localparam int THRESH  = 2000;
     localparam int CLK_PERIOD = 10;
 
@@ -16,7 +18,7 @@ module neuron_tb;
     neuron #(
         .B_DEPTH(B_DEPTH),
         .DECAY(DECAY),
-        .BIAS(BIAS),
+        .WEIGHT(WEIGHT),
         .THRESH(THRESH)
     ) dut (
         .CLK(CLK),
@@ -37,8 +39,8 @@ module neuron_tb;
 
     // Monitor
     initial begin
-        $monitor("[%0t] sIN=%b sOUT=%b q1=%0d",
-            $time, sIN, sOUT, dut.q1);
+        $monitor("[%0t] sIN=%b sOUT=%b potential=%0d",
+            $time, sIN, sOUT, dut.potential);
     end
 
     initial begin
