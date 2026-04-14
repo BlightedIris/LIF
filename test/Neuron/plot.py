@@ -6,9 +6,9 @@ LOG_FILE = "./test/plotting/log2.log"
 time_vals = []
 sIN_vals  = []
 sOUT_vals = []
-q1_vals   = []
+potential_vals   = []
 
-pattern = re.compile(r'\[(\d+)\]\s+sIN=(\d)\s+sOUT=(\d)\s+q1=(\d+)')
+pattern = re.compile(r'\[(\d+)\]\s+sIN=(\d)\s+sOUT=(\d)\s+potential=(\d+)')
 
 with open(LOG_FILE) as f:
     for line in f:
@@ -17,7 +17,7 @@ with open(LOG_FILE) as f:
             time_vals.append(int(m.group(1)))
             sIN_vals.append(int(m.group(2)))
             sOUT_vals.append(int(m.group(3)))
-            q1_vals.append(int(m.group(4)))
+            potential_vals.append(int(m.group(4)))
 
 if not time_vals:
     raise ValueError(f"No matching data found in {LOG_FILE}. Check log format.")
@@ -25,8 +25,8 @@ if not time_vals:
 fig, axes = plt.subplots(3, 1, figsize=(12, 7), sharex=True)
 fig.suptitle("LIF Neuron Simulation", fontsize=14)
 
-axes[0].step(time_vals, q1_vals, where='post', color='steelblue')
-axes[0].set_ylabel("q1 (membrane potential)")
+axes[0].step(time_vals, potential_vals, where='post', color='steelblue')
+axes[0].set_ylabel("potential (membrane potential)")
 axes[0].grid(True, alpha=0.3)
 
 axes[1].step(time_vals, sIN_vals, where='post', color='darkorange')
