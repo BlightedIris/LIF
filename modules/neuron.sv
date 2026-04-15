@@ -1,16 +1,13 @@
-//bug 1: blocking assignment in comb statement (caused issues with overcharging)
-//bug 2: removed sIN from sensitivity list - means routing time becomes a function of gate delays and routing - plus neuron firing double dip
-//bug 3: neurons charge above membrane potential (do we want this?) normally a spike would top out at the membrane potential
-
 module neuron #(
     parameter int B_DEPTH = 12,
     // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
     parameter int DECAY = 8, // Please use pow2 only! Makes the algo much more efficient!
     parameter int WEIGHT = 4000,
     parameter int THRESH = 4000,
+    parameter int REFRACTORY_PERIOD = 2; // Higher is slower recovery
     parameter int GATE = 30, // Not implemented
     parameter int INHIBIT = 2000 // Not implemented
-    
+
 )(
     input logic sIN, CLK, RST,
     output logic sOUT
@@ -20,7 +17,7 @@ module neuron #(
         logic        fire;
         logic [6:0]  weight;
     } synapse; */
-    
+
     // Vars
     localparam DECAY_SHIFT = $clog2(DECAY);
 
@@ -47,7 +44,10 @@ module neuron #(
             potential <= B_DEPTH'(WEIGHT);
         end else begin
             // Leaky decay
-            potential <= potential - (potential >> DECAY_SHIFT);
+            if (potential < GATE)
+                potential <= potential + ((GATE- potential) >> REFRACTORY_PERIOD);
+            else
+                potential <= potential - (potential >> DECAY_SHIFT);
         end
     end
 
