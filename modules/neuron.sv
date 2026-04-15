@@ -4,7 +4,7 @@ module neuron #(
     parameter int DECAY = 8, // Please use pow2 only! Makes the algo much more efficient!
     parameter int WEIGHT = 4000,
     parameter int THRESH = 4000,
-    parameter int REFRACTORY_PERIOD = 2; // Higher is slower recovery
+    parameter int REFRACTORY_PERIOD = 2, // Higher is slower recovery
     parameter int GATE = 30, // Not implemented
     parameter int INHIBIT = 2000 // Not implemented
 
@@ -22,7 +22,7 @@ module neuron #(
     localparam DECAY_SHIFT = $clog2(DECAY);
 
     // Output
-    logic [B_DEPTH-1:0] potential, potential_next;
+    logic [B_DEPTH-1:0] potential;
 
     assign sOUT = (potential >= B_DEPTH'(THRESH));
 
