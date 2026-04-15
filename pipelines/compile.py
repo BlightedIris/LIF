@@ -1,0 +1,28 @@
+import subprocess
+from pathlib import Path
+
+MODULES = list(Path("modules").rglob("*.sv"))
+TESTS = list(Path("test").rglob("*.sv"))
+
+def compile():
+    print(MODULES)
+    print(TESTS)
+    for f in MODULES:
+        print("########", f, "########")
+        result = subprocess.run(
+            ["verilator", "--sv", "--binary", "--build", "-Wno-fatal", "-j", "0", "--public", "-Mdir", "./bin", str(f.as_posix())],
+            capture_output=True, text=True, shell=True
+        )
+        if result.returncode != 0:
+            print(f"ERROR: {f}\n{result.stderr}")
+            raise SystemExit(1)
+    for f in TESTS:
+        print("########", f, "########")
+        result = subprocess.run(
+            ["verilator", "--sv", "--binary", "--build", "-Wno-fatal", "-j", "0", "--public", "-Mdir", "./bin", str(f.as_posix())],
+            capture_output=True, text=True, shell=True
+        )
+        if result.returncode != 0:
+            print(f"ERROR: {f}\n{result.stderr}")
+            raise SystemExit(1)
+compile()
