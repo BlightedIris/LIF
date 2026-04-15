@@ -4,3 +4,4 @@ work
 .venv
 .*
 *.log
+bin
