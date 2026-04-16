@@ -4,21 +4,9 @@ from pathlib import Path
 from enum import Enum
 from format import format
 
-class HandableErrors(Enum):
-    EOFNEWLINE = 0
-    UNUSEDPARAM = 1
-    UNUSEDSIGNAL = 2
-
 class LintableExtension(Enum):
     SV = 0
     V = 1
-
-def handle_error(error: HandableErrors, file: Path):
-    match error:
-        case HandableErrors.EOFNEWLINE:
-            print(f"EOF newline error in {file}, adding newline.")
-            with open(file, "a") as f:
-                f.write("\n")
 
 def print_stderr(proc, verbose: bool = False):
     print("ERR:")
