@@ -11,7 +11,7 @@ parser = ArgumentParser(
 parser.add_argument(
     "-m", "--modules",
     type=list[str],
-    nargs=*,
+    nargs="*",
     help="The modules you wish to compile",
     default=[]
 )
@@ -19,15 +19,12 @@ parser.add_argument(
 parser.add_argument(
     "-t", "--tests",
     type=list[str],
-    nargs=*,
+    nargs="*",
     help="The test benches you want to compile",
     default=[]
 )
 
 args = parser.parse_args()
-
-for test in args.tests:
-    
 
 MODULES = list(Path("modules").rglob("*.sv"))
 TESTS = list(Path("test").rglob("*.sv"))

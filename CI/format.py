@@ -1,0 +1,1 @@
+# This python file will serve to format files according to linting rules of verilator
