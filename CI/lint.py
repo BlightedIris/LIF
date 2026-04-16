@@ -2,12 +2,12 @@ from subprocess import run
 from argparse import ArgumentParser
 from pathlib import Path
 from enum import Enum
+from format import format
 
 class HandableErrors(Enum):
     EOFNEWLINE = 0
     UNUSEDPARAM = 1
     UNUSEDSIGNAL = 2
-
 
 class LintableExtension(Enum):
     SV = 0
@@ -20,13 +20,16 @@ def handle_error(error: HandableErrors, file: Path):
             with open(file, "a") as f:
                 f.write("\n")
 
-def print_stderr(proc):
+def print_stderr(proc, verbose: bool = False):
     print("ERR:")
-    for line in proc.stderr.splitlines():
-        if line.startswith("%"):
-            print(line)
+    if not verbose:
+        for line in proc.stderr.splitlines():
+            if line.startswith("%"):
+                print(line)
+    else:
+        print(proc.stderr)
 
-def lint_file(file: Path):
+def lint_file(file: Path, verbose: bool = False):
     print(f"Linting {file}")
     proc = run(
         [
@@ -35,10 +38,9 @@ def lint_file(file: Path):
         capture_output=True, text=True, shell=True)
 
     if proc.stderr:
-        print_stderr(proc)
+        print_stderr(proc, verbose)
 
     return proc
-
 
 def check_lintable_extension(file: Path):
     if file.suffix[1:].upper() in LintableExtension._member_names_:
@@ -47,12 +49,14 @@ def check_lintable_extension(file: Path):
         print(f"File {file} is not lintable.")
     return False
 
-def walk_dir(directory: Path):
+def walk_dir(directory: Path, verbose: bool = False):
+    outcomes = []
     for item in directory.iterdir():
         if item.is_file() and check_lintable_extension(item):
-            lint_file(item)
+            outcomes.append(lint_file(item, verbose))
         elif item.is_dir():
-            walk_dir(item)
+            outcomes += walk_dir(item, verbose)
+    return outcomes
 
 # Check if verilator is installed
 process = run(
@@ -88,6 +92,8 @@ argparse.add_argument(
 
 args = argparse.parse_args()
 
+outcomes = []
+
 for item in args.paths:
     p_item = Path(item)
 
@@ -96,8 +102,10 @@ for item in args.paths:
         continue
 
     if p_item.is_dir():
-        walk_dir(p_item)
+        outcomes += walk_dir(p_item, args.verbose)
 
     elif check_lintable_extension(p_item):
-        lint_file(p_item)
+        outcomes.append(lint_file(p_item, args.verbose))
 
+if args.format:
+    format(outcomes)
