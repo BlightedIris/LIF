@@ -2,7 +2,7 @@ from subprocess import run
 from argparse import ArgumentParser
 from pathlib import Path
 from enum import Enum
-from format import format
+from CI.scripts.format import format
 
 class LintableExtension(Enum):
     SV = 0
