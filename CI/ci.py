@@ -14,5 +14,3 @@ argparse.add_argument(
 def run_ci(workflow: str):
     with open(Path(f"pipelines/{workflow}.yaml"), "r") as f:
         workflow_config = yaml.safe_load(f)
-
-    
