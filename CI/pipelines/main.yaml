@@ -1,1 +1,10 @@
 # This file holds the default pipeline for CI
+steps:
+ - lint:
+   verbose: True
+   fail_on_warning: False
+
+ - format:
+   
+ - compile
+ - test
