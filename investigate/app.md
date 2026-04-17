@@ -10,3 +10,5 @@ IDE editor: Monaco editor: https://microsoft.github.io/monaco-editor/
 Wave visualiser: GTK wave for now, eventually build one to integrate into the app.
 
 Competitor would be something like this: https://lab.chipverify.com/
+
+Synthesis tools: Yosys/Vivado/Quartus/Synopsys pick one: preferably free and open source...
