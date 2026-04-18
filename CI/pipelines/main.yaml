@@ -1,10 +1,16 @@
-# This file holds the default pipeline for CI
+title: Main CI Pipeline
+description: Does the complete flow from linting to synthesis
 steps:
- - lint:
-   verbose: True
-   fail_on_warning: False
-
- - format:
-   
- - compile
- - test
+  lint:
+    verbose: False
+    fail_on_warning: False
+    tooling: Verilator
+  format:
+    style: "Encephelopod"
+    fix-lint-warnings: True
+  compile:
+    tooling: Verilator
+  test:
+    suite: "Neuron"
+  synthesise:
+    target: "Cyclone V"

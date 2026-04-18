@@ -1,0 +1,7 @@
+title: Schema for Main CI Pipeline (main.yaml)
+description: Serves to validate the main.yaml pipeline
+type: array
+items:
+  type: array
+  items:
+$defs:

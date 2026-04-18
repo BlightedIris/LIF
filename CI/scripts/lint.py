@@ -2,7 +2,6 @@ from subprocess import run
 from argparse import ArgumentParser
 from pathlib import Path
 from enum import Enum
-from CI.scripts.format import format
 
 class LintableExtension(Enum):
     SV = 0
@@ -46,54 +45,43 @@ def walk_dir(directory: Path, verbose: bool = False):
             outcomes += walk_dir(item, verbose)
     return outcomes
 
-# Check if verilator is installed
-process = run(
-    ["verilator", "--version"],
-    capture_output=True,
-    shell=True,
-    text=True
-)
+def lint(files: list[Path], verbose: bool = False):
+    outcomes = []
 
-if process.returncode != 0:
-    print("Verilator not installed! Please install verilator and add it to the PATH")
-    raise Exception("VerilatorNotInstalled")
+    for file in files:
+        if not file.exists():
+            print(f"Path {file} does not exist.")
+            continue
 
-argparse = ArgumentParser()
-argparse.add_argument(
-    "-p", "--paths",
-    help="Path to what needs to be linted. If a directory is given as an argument, all files inside it will be linted",
-    nargs="+",
-    type=str
-)
+        if file.is_dir():
+            outcomes += walk_dir(file, verbose)
 
-argparse.add_argument(
-    "-f", "--format",
-    help="Format files based on linting warnings",
-    action="store_true"
-)
+        elif check_lintable_extension(file):
+            outcomes.append(lint_file(file, verbose))
 
-argparse.add_argument(
-    "-v", "--verbose",
-    help="Enable verbose output",
-    action="store_true"
-)
+    return outcomes
 
-args = argparse.parse_args()
+if __name__ == '__main__':
+    argparse = ArgumentParser()
+    argparse.add_argument(
+        "-p", "--paths",
+        help="Path to what needs to be linted. If a directory is given as an argument, all files inside it will be linted",
+        nargs="+",
+        type=str
+    )
 
-outcomes = []
+    argparse.add_argument(
+        "-f", "--format",
+        help="Format files based on linting warnings",
+        action="store_true"
+    )
 
-for item in args.paths:
-    p_item = Path(item)
+    argparse.add_argument(
+        "-v", "--verbose",
+        help="Enable verbose output",
+        action="store_true"
+    )
 
-    if not p_item.exists():
-        print(f"Path {item} does not exist.")
-        continue
+    args = argparse.parse_args()
 
-    if p_item.is_dir():
-        outcomes += walk_dir(p_item, args.verbose)
-
-    elif check_lintable_extension(p_item):
-        outcomes.append(lint_file(p_item, args.verbose))
-
-if args.format:
-    format(outcomes)
+    lint([Path(p) for p in args.paths], verbose=args.verbose)
