@@ -12,3 +12,10 @@ The CI pipeline follows this flow:
   - Things should be done in parallel as much as possible to speed up compilation
 - Testing should be a dedicated step in the CI pipeline
   - If a test for a module doesn't exist, then flag that but don't mark as a failure
+
+
+CI to be ran using:
+`uv run -m ci -w {workflow}`
+where workflow is the name of the file to be used. The file needs to exist inside pipelines.
+example:
+`uv run -m ci -w main`
