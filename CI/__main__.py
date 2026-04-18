@@ -16,7 +16,7 @@ def run_ci(workflow: str, files: list[Path]):
 
     logger.debug(workflow_config)
 
-    if lint_config := workflow_config["steps"].get("lint"):
+    if lint_config := workflow_config["steps"].get("lint", False):
         logger.info("Running Lint step")
         logger.info("Checking tooling:")
         try:
