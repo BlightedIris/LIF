@@ -1,5 +1,6 @@
 import inspect
 from argparse import ArgumentParser, Namespace
+from operator import add
 from pathlib import Path
 import yaml
 import importlib
@@ -92,6 +93,36 @@ if __name__ == '__main__':
         "-t", "--task",
         nargs="+",
         help="Run specified task."
+    )
+
+    argparse.add_argument(
+        "-l", "--lint",
+        action="store_true",
+        help="Run linting step."
+    )
+
+    argparse.add_argument(
+        "-fm", "--format",
+        action="store_true",
+        help="Run formatting step."
+    )
+
+    argparse.add_argument(
+        "-c", "--compile",
+        action="store_true",
+        help="Run compilation step."
+    )
+
+    argparse.add_argument(
+        "-t", "--test",
+        action="store_true",
+        help="Run testing step."
+    )
+
+    argparse.add_argument(
+        "-s", "--synthesize",
+        action="store_true",
+        help="Run synthesis step."
     )
 
     args = argparse.parse_args()
