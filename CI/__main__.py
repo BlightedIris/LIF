@@ -1,5 +1,4 @@
 from argparse import ArgumentParser, Namespace
-from importlib.resources import files
 from pathlib import Path
 import yaml
 import importlib
@@ -133,6 +132,12 @@ if __name__ == '__main__':
     )
 
     argparse.add_argument(
+        "-fx", "--fix-lint",
+        action="store_true",
+        help="Fix linting errors."
+    )
+
+    argparse.add_argument(
         "-fm", "--format",
         action="store_true",
         help="Run formatting step."
@@ -156,9 +161,18 @@ if __name__ == '__main__':
         help="Run synthesis step."
     )
 
+    argparse.add_argument(
+        "-ts", "--tasks",
+        type=str,
+        nargs="+",
+        help="Custom tasks to run."
+    )
+
     args = argparse.parse_args()
 
-    if (args.workflow and (args.lint or args.format or args.compile or args.test or args.synthesize)):
+    print(args.__dict__)
+
+    if args.workflow and len([v for v in args.__dict__.values() if v])>2:  # 2 because -w and -f are always present
         print("Cannot run workflow with individual steps")
         exit(1)
 
