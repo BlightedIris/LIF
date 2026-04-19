@@ -1,14 +1,61 @@
 from argparse import ArgumentParser, Namespace
-from operator import add
+from importlib.resources import files
 from pathlib import Path
 import yaml
+import importlib
+
 from logging import getLogger
 from .utils import check_tooling
-from .scripts import lint
+from .scripts.lint import linter, lint
 
 logger = getLogger("CI")
 
-ci_set = set(["Lint", "Compile", "Test", "Synthesize"])
+def lint_step(files: list[Path], lint_config: dict | None):
+    logger.info("Running Lint step")
+
+    logger.info("Checking tooling...")
+    try:
+        check_tooling("verilator")
+    except Exception as e:
+        logger.error(f"Error occurred while checking tooling: {e}")
+        return
+    logger.info("Proceeding...")
+
+    problems = lint(files,
+                    config = linter() if lint_config is None else linter(**lint_config))
+    return problems
+
+def format_step(files: list[Path], format_config: dict, problems: list = []):
+    logger.info("Running Formatting step")
+
+    if format := format_config.get("style", None):
+        module = importlib.import_module("formats." + format)
+
+    # for file in files:
+    # if format_config.get("fix-lint-warnings"):
+    #     for file in problems:
+    #         logger.info(f"Fixing lint warnings in {file['file']}")
+    #         for warning in file['warnings']:
+    #             logger.info(f"Fixing warning: {warning}")
+
+    # if format_config.get("fix-lint-errors"):
+    #     for file in problems:
+    #         for problem in file['errors']:
+    #             logger.error(f"{file['file']} {problem}")
+
+def compile_step(files: list[Path], workflow_config: dict):
+    logger.info("Running Compilation step")
+        # Add compilation logic here
+
+def test_step(files: list[Path], workflow_config: dict):
+    if test_config := workflow_config["steps"].get("test", False):
+        logger.info("Running Testing step")
+        # Add testing logic here
+
+def synthesize_step(files: list[Path], workflow_config: dict):
+    if synthesize_config := workflow_config["steps"].get("synthesize", False):
+        logger.info("Running Synthesis step")
+        # Add synthesis logic here
 
 def run_ci(workflow: str, files: list[Path]):
     p = Path(__file__).parent / Path(f"./pipelines/{workflow}.yaml")
@@ -17,42 +64,48 @@ def run_ci(workflow: str, files: list[Path]):
 
     logger.debug(workflow_config)
 
-    if lint_config := workflow_config["steps"].get("lint", False):
-        logger.info("Running Lint step")
-        logger.info("Checking tooling:")
-        try:
-            check_tooling("verilator")
-        except Exception as e:
-            logger.error(f"Error occurred while checking tooling: {e}")
-            return
-        logger.info("Proceeding...")
-        problems = lint.lint(files, verbose=lint_config.get("verbose", False))
+    problems = []
+    if 'lint' in workflow_config["steps"]:
+        problems = lint_step(files=files,
+                             lint_config=workflow_config['steps'].get("lint"))
 
-        # for file in problems:
-        #     for problem in file:
-        #         for line in problem.splitlines():
-        #             logger.warning(line)
+    if 'format' in workflow_config["steps"]:
+        format_step(files=files,
+                    format_config=workflow_config['steps'].get("format"),
+                    problems=problems)
 
-    if format_config := workflow_config["steps"].get("format", False):
-        logger.info("Running Formatting step")
-        # Add formatting logic here
+        lint_step(files=files,
+                             lint_config=workflow_config['steps'].get("lint"))
 
-    if compile_config := workflow_config["steps"].get("compile", False):
-        logger.info("Running Compilation step")
-        # Add compilation logic here
+    # if compiler_config := workflow_config["steps"].get("compile", False):
+    #     compile_step(files=files, workflow_config=compiler_config)
 
-    if test_config := workflow_config["steps"].get("test", False):
-        logger.info("Running Testing step")
-        # Add testing logic here
+    # if workflow_config["steps"].get("test", False):
+    #     test_step(files=files, workflow_config=workflow_config)
 
-    if synthesize_config := workflow_config["steps"].get("synthesize", False):
-        logger.info("Running Synthesis step")
-        # Add synthesis logic here
-
+    # if workflow_config["steps"].get("synthesize", False):
+    #     synthesize_step(files=files, workflow_config=workflow_config)
 
 def main(args: Namespace):
-    logger.info(f"Running workflow: {args.workflow[0]}")
-    run_ci(files=[Path(f) for f in args.file], workflow=args.workflow[0])
+    if args.workflow:
+        logger.info(f"Running workflow: {args.workflow[0]}")
+        run_ci(files=[Path(f) for f in args.file], workflow=args.workflow[0])
+
+    else:
+        if args.lint:
+            lint_step(files=[Path(f) for f in args.file], lint_config={})
+
+        if args.format:
+            format_step(files=[Path(f) for f in args.file], format_config={}, problems=[])
+
+        if args.compile:
+            compile_step(files=[Path(f) for f in args.file], workflow_config={})
+
+        if args.test:
+            test_step(files=[Path(f) for f in args.file], workflow_config={})
+
+        if args.synthesize:
+            synthesize_step(files=[Path(f) for f in args.file], workflow_config={})
 
 if __name__ == '__main__':
     argparse = ArgumentParser()
@@ -60,7 +113,7 @@ if __name__ == '__main__':
     argparse.add_argument(
         "-w", "--workflow",
         type=str,
-        required=True,
+        required=False,
         nargs=1,
         help="The name of the workflow to execute, will always look at files inside pipelines.",
     )
