@@ -1,6 +1,6 @@
 import inspect
 from argparse import ArgumentParser, Namespace
-from operator import add
+from importlib.resources import files
 from pathlib import Path
 import yaml
 import importlib
