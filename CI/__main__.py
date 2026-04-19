@@ -1,6 +1,5 @@
 import inspect
 from argparse import ArgumentParser, Namespace
-from importlib.resources import files
 from pathlib import Path
 import yaml
 import importlib
@@ -102,6 +101,12 @@ if __name__ == '__main__':
     )
 
     argparse.add_argument(
+        "-fx", "--fix-lint",
+        action="store_true",
+        help="Fix linting errors."
+    )
+
+    argparse.add_argument(
         "-fm", "--format",
         action="store_true",
         help="Run formatting step."
@@ -123,6 +128,13 @@ if __name__ == '__main__':
         "-s", "--synthesize",
         action="store_true",
         help="Run synthesis step."
+    )
+
+    argparse.add_argument(
+        "-ts", "--tasks",
+        type=str,
+        nargs="+",
+        help="Custom tasks to run."
     )
 
     args = argparse.parse_args()
