@@ -12,12 +12,17 @@ class HandableWarning(Enum):
 class formater:
     style: str = "verible-verilog-format"
 
-def handle_warning(warning: HandableWarning, file: Path):
-    match warning:
-        case HandableWarning.EOFNEWLINE:
-            print(f"EOF newline warning in {file}, adding newline.")
-            with open(file, "a") as f:
-                f.write("\n")
+def extract_warnings(log: str):
+    return []
+
+def handle_warning(log: str, file: Path):
+    warnings = extract_warnings(log)
+    for warning in warnings:
+        match warning:
+            case HandableWarning.EOFNEWLINE:
+                print(f"EOF newline warning in {file}, adding newline.")
+                with open(file, "a") as f:
+                    f.write("\n")
 
 def format(outcomes):
     for proc in outcomes:
