@@ -1,8 +1,8 @@
-from logging import getLogger
+from lib.logger import Logger
 import importlib
 from pathlib import Path
 
-logger = getLogger(__name__)
+logger = Logger.getLogger(__name__)
 
 # CONSTANTS
 STYLE    = "encephelopod"
@@ -30,5 +30,7 @@ def entry(files: list[Path], config: dict = DEFAULTS):
         return False
 
     module.format(files, config.get("inplace", False))
+
+    logger.success("Formated Successfully!")
 
     return True
