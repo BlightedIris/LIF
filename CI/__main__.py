@@ -5,9 +5,14 @@ import importlib
 
 from logging import getLogger
 from .utils import check_tooling
-from .scripts.lint import linter, lint
+from .tasks.lint import linter, entry
 
 logger = getLogger("CI")
+
+DEFAULT_FORMAT_CONFIG = {
+    "style": "encephelopod",
+    "inplace" : True
+}
 
 def lint_step(files: list[Path], lint_config: dict | None):
     logger.info("Running Lint step")
@@ -20,11 +25,11 @@ def lint_step(files: list[Path], lint_config: dict | None):
         return
     logger.info("Proceeding...")
 
-    problems = lint(files,
+    problems = entry(files,
                     config = linter() if lint_config is None else linter(**lint_config))
     return problems
 
-def format_step(files: list[Path], format_config: dict, problems: list = []):
+def format_step(files: list[Path], format_config: dict = DEFAULT_FORMAT_CONFIG):
     logger.info("Running Formatting step")
 
     if format := format_config.get("style", None):
@@ -78,32 +83,20 @@ def synthesize_step(files: list[Path], workflow_config: dict):
 
 def run_ci(workflow: str, files: list[Path]):
     p = Path(__file__).parent / Path(f"./pipelines/{workflow}.yaml")
+
     with open(p, "r") as f:
         workflow_config = yaml.safe_load(f)
 
     logger.debug(workflow_config)
 
-    problems = []
-    if 'lint' in workflow_config["steps"]:
-        problems = lint_step(files=files,
-                             lint_config=workflow_config['steps'].get("lint"))
+    for step in workflow_config["steps"]:
+        print(step)
+        module = importlib.import_module(f".tasks.{step["task"]}", "CI")
+        function = getattr(module, "entry")
 
-    if 'format' in workflow_config["steps"]:
-        format_step(files=files,
-                    format_config=workflow_config['steps'].get("format"),
-                    problems=problems)
+        print(function)
 
-        # lint_step(files=files,
-        #                      lint_config=workflow_config['steps'].get("lint"))
-
-    # if compiler_config := workflow_config["steps"].get("compile", False):
-    #     compile_step(files=files, workflow_config=compiler_config)
-
-    # if workflow_config["steps"].get("test", False):
-    #     test_step(files=files, workflow_config=workflow_config)
-
-    # if workflow_config["steps"].get("synthesize", False):
-    #     synthesize_step(files=files, workflow_config=workflow_config)
+        function(files, step)
 
 def main(args: Namespace):
     if args.workflow:
@@ -115,7 +108,7 @@ def main(args: Namespace):
             lint_step(files=[Path(f) for f in args.file], lint_config={})
 
         if args.format:
-            format_step(files=[Path(f) for f in args.file], format_config={}, problems=[])
+            format_step(files=[Path(f) for f in args.file])
 
         if args.compile:
             compile_step(files=[Path(f) for f in args.file], workflow_config={})

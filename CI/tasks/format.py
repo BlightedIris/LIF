@@ -24,7 +24,5 @@ def handle_warning(log: str, file: Path):
                 with open(file, "a") as f:
                     f.write("\n")
 
-def format(outcomes):
-    for proc in outcomes:
-        if proc.stderr:
-            print(proc.stderr)
+def entry(files, config):
+    print("Hello from entry")

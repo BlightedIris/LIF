@@ -1,9 +1,10 @@
 title: Main CI Pipeline
 description: Does the complete flow from linting to synthesis
 steps:
-  lint:
-  fix:
-  format:
-  compile:
-  test:
-  synthesise:
+  - task: format
+  - task: lint
+  - task: fix
+  - task: compile
+  - task: test
+  - task: synthesize
+  - task: deploy
