@@ -80,7 +80,6 @@ def configure_global_logger():
     stream_handler.setFormatter(Formatter())
 
     file_handler = logging.FileHandler(filename="app.log", encoding='utf-8', mode='w+')
-
     logging.basicConfig(
         encoding='utf-8',
         datefmt="%Y-%m-%d %H:%M:%S",
