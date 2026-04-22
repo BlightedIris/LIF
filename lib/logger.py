@@ -65,6 +65,9 @@ class Logger(logging.Logger):
         header = padded + " " + decorator + title + decorator + " " + padded
         self.log(level, header)
 
+    def separator(self, width=100, separator="-", level=logging.INFO):
+        self.log(level, width*separator)
+
     def success(self, message):
         self.log(logging.SUCCESS, message)
 
@@ -77,7 +80,7 @@ def configure_global_logger():
     stream_handler.setFormatter(Formatter())
 
     file_handler = logging.FileHandler(filename="app.log", encoding='utf-8', mode='w+')
-    file_handler.setFormatter(Formatter())
+
     logging.basicConfig(
         encoding='utf-8',
         datefmt="%Y-%m-%d %H:%M:%S",
