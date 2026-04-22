@@ -3,7 +3,7 @@ from pathlib import Path
 from lib.logger import Logger
 from CI.utils import check_tooling, check_valid_file_type
 
-logger = Logger.getLogger(__name__)
+logger: Logger = Logger.getLogger(__name__)
 
 TOOL = "verilator"
 VERBOSE = True
@@ -18,7 +18,8 @@ DEFAULTS = {
 }
 
 def lint_file(file: Path, config: dict):
-    logger.info(f"Linting {file} -----------------------")
+    header = f"Linting {file}"
+    logger.title(title=header, width=80)
 
     cmd = [config['tool'], "--lint-only", "-Wall"]
 
@@ -59,7 +60,7 @@ def lint_file(file: Path, config: dict):
     else:
         logger.success("Linting Passed!")
 
-    logger.info("--------------------------------------")
+    logger.separator()
     return problems
 
 
