@@ -1,14 +1,12 @@
 from argparse import ArgumentParser
 from subprocess import run
 from pathlib import Path
-from typing import NamedTuple
 from logging import getLogger
+from CI.utils import check_tooling
 
 logger = getLogger("ENCEPHELOPOD")
-# This file should only impact aesthetics of the file and correct non functional warnings
-# Should formatting files require a single tool? Makes it a lot easier to maintain, and if a new tool comes by, we can
-# Just emulate the standards with its own CLI. Not sure if it makes a lot of sense to make this super generic.
 
+# VARIABLES
 TOOL = "verible-verilog-format"
 
 FORMAT_FLAGS = [
@@ -27,27 +25,30 @@ FORMAT_FLAGS = [
         "--port_declarations_right_align_unpacked_dimensions", "true",
         "--struct_union_members_alignment", "align",
         "--wrap_end_else_clauses", "true",
-        "--inplace", "true"
     ]
 
-def eofnewline(file: Path):
-    with open(file, 'a') as f:
-        content = f.read()
-        if not content.endswith('\n'):
-            f.write('\n')
+# ENTRY POINT
+def format(files: list[Path], inplace: bool = True):
+    check_tooling(TOOL)
 
-def format(file: Path, inplace: bool):
-    logger.info("Formating %s", file)
+    for file in files:
+        logger.info("Formating %s", file)
 
-    cmd = [TOOL] +  FORMAT_FLAGS + [file]
+        if inplace:
+            FORMAT_FLAGS.extend(["--inplace", "true"])
 
-    p = run(
-        cmd,
-        capture_output=True, shell=True, text=True
-    )
+        cmd = [TOOL] + FORMAT_FLAGS + [file.as_posix()]
 
-    logger.info(p.stdout)
-    logger.warning(p.stderr)
+        p = run(
+            cmd,
+            capture_output=True, shell=True, text=True
+        )
+        for line in p.stdout.splitlines():
+            logger.info(p.stdout)
+        for line in p.stderr.splitlines():
+            if line == "true: No such file or directory":
+                continue
+            logger.error(line)
 
     return True
 
@@ -65,9 +66,12 @@ if __name__ == '__main__':
     )
 
     argparse.add_argument(
-        "-t", "--tool",
-        help="tool to do the linting with.",
-        default="verible-verilog-format"
+        "-i", "--inplace",
+        help="Format in place",
+        action="store_true"
     )
 
     args = argparse.parse_args()
+
+    for file in args.files:
+        format(file, args.inplace)
