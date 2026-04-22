@@ -1,30 +1,29 @@
 from subprocess import run
-from argparse import ArgumentParser
 from pathlib import Path
-from enum import Enum
 from logging import getLogger
-from dataclasses import dataclass
+from CI.utils import check_tooling, check_valid_file_type
 
 logger = getLogger(__name__.upper())
 
-@dataclass
-class linter:
-    verbose: bool = False
-    fail_on_warning: bool = False
-    tooling: str = "Verilator"
+TOOL = "verilator"
+VERBOSE = True
+FAIL_ON_WARNING = False
+LINTABLE_FILES = [".sv", ".v"]
 
-class LintableExtension(Enum):
-    SV = 0
-    V = 1
+DEFAULTS = {
+    "tool" : TOOL,
+    "verbose" : VERBOSE,
+    "fail_on_warning" : FAIL_ON_WARNING,
+    "lintable_files" : LINTABLE_FILES
+}
 
-def lint_file(file: Path, linter: linter):
-    logger.info(f"Linting {file}")
+def lint_file(file: Path, config: dict):
+    logger.info(f"Linting {file} -----------------------")
 
-    cmd = [linter.tooling, "--lint-only", "--quiet","-Wall"]
+    cmd = [config['tool'], "--lint-only", "-Wall"]
 
-    if not linter.fail_on_warning:
+    if not config['fail_on_warning']:
         cmd.append("-Wno-fatal")
-
 
     logger.debug(f"Running command: {' '.join(cmd + [file.as_posix()])}")
 
@@ -52,24 +51,25 @@ def lint_file(file: Path, linter: linter):
                     line_type = "error"
                     problems["errors"] = problems.get("errors", []) + [line]
             else:
-                if linter.verbose:
+                if config['verbose']:
                     if line_type == "warning":
                         logger.warning(line)
                     elif line_type == "error":
                         logger.error(line)
+    logger.info("--------------------------------------")
 
     return problems
 
-def check_lintable_extension(file: Path):
-    if file.suffix[1:].upper() in LintableExtension._member_names_:
-        return True
-    else:
-        logger.error(f"File {file} is not lintable.")
-    return False
 
-def entry(files: list[Path], config: linter):
+def entry(files: list[Path], config: dict = DEFAULTS):
+    logger.info("Running Lint step")
+    config = DEFAULTS | config
+
+    logger.info("Checking tooling...")
+    check_tooling(TOOL)
+    logger.info("Proceeding...")
+
     outcomes = []
-
     for file in files:
         if not file.exists():
             logger.error(f"Path {file} does not exist.")
@@ -78,40 +78,13 @@ def entry(files: list[Path], config: linter):
         if file.is_dir():
             outcomes += entry(list(file.iterdir()), config)
 
-        elif check_lintable_extension(file):
-            outcomes.append(lint_file(file, linter=config))
+        elif check_valid_file_type(file, LINTABLE_FILES):
+            outcomes.append(lint_file(file, config=config))
+
+    if config['fix-warnings']:
+        pass
+
+    if config['fix-errors']:
+        pass
 
     return outcomes
-
-if __name__ == '__main__':
-    argparse = ArgumentParser()
-    argparse.add_argument(
-        "-f", "--files",
-        help="Path to what needs to be linted. If a directory is given as an argument, all files inside it will be linted",
-        nargs="+",
-        type=str
-    )
-
-    argparse.add_argument(
-        "-v", "--verbose",
-        help="Enable verbose output",
-        action="store_true"
-    )
-
-    argparse.add_argument(
-        "-t", "--tooling",
-        help="Specify the linting tool to use",
-        default="Verilator"
-    )
-
-    argparse.add_argument(
-        "-fow", "--fail-on-warning",
-        help="Fail on linting warnings",
-        action="store_true"
-    )
-
-    args = argparse.parse_args()
-
-    li = linter(args.verbose, tooling=args.tooling, fail_on_warning=args.fail_on_warning)
-
-    lint([Path(f) for f in args.files], config=li)

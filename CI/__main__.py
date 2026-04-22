@@ -1,123 +1,65 @@
+import inspect
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 import yaml
 import importlib
+import traceback
 
 from logging import getLogger
-from .utils import check_tooling
-from .tasks.lint import linter, entry
+
 
 logger = getLogger("CI")
 
-DEFAULT_FORMAT_CONFIG = {
-    "style": "encephelopod",
-    "inplace" : True
-}
-
-def lint_step(files: list[Path], lint_config: dict | None):
-    logger.info("Running Lint step")
-
-    logger.info("Checking tooling...")
-    try:
-        check_tooling("verilator")
-    except Exception as e:
-        logger.error(f"Error occurred while checking tooling: {e}")
-        return
-    logger.info("Proceeding...")
-
-    problems = entry(files,
-                    config = linter() if lint_config is None else linter(**lint_config))
-    return problems
-
-def format_step(files: list[Path], format_config: dict = DEFAULT_FORMAT_CONFIG):
-    logger.info("Running Formatting step")
-
-    if format := format_config.get("style", None):
-        module = importlib.import_module("format_styles." + format)
-        logger.info(f"Running {format} style.")
-        if not getattr(module,"TOOL"):
-            logger.error("TOOL variable not defined. Can't check tool status...")
-            return False
-        else:
-            logger.debug(f"TOOL: {module.TOOL}")
-            check_tooling(module.TOOL)
-
-        logger.debug(f"FLAGS: {module.FORMAT_FLAGS}")
-    else:
-        logger.error("No style provided. Skipping step...")
-        return False
-
-
-    if not getattr(module,"format"):
-        logger.error("Formatting entry point not found. Skipping step...")
-        return False
-
-    for file in files:
-        module.format(file.absolute(), format_config.get("in-place", False))
-
-    # for file in files:
-    # if format_config.get("fix-lint-warnings"):
-    #     for file in problems:
-    #         logger.info(f"Fixing lint warnings in {file['file']}")
-    #         for warning in file['warnings']:
-    #             logger.info(f"Fixing warning: {warning}")
-
-    # if format_config.get("fix-lint-errors"):
-    #     for file in problems:
-    #         for problem in file['errors']:
-    #             logger.error(f"{file['file']} {problem}")
-
-def compile_step(files: list[Path], workflow_config: dict):
-    logger.info("Running Compilation step")
-        # Add compilation logic here
-
-def test_step(files: list[Path], workflow_config: dict):
-    if test_config := workflow_config["steps"].get("test", False):
-        logger.info("Running Testing step")
-        # Add testing logic here
-
-def synthesize_step(files: list[Path], workflow_config: dict):
-    if synthesize_config := workflow_config["steps"].get("synthesize", False):
-        logger.info("Running Synthesis step")
-        # Add synthesis logic here
-
-def run_ci(workflow: str, files: list[Path]):
-    p = Path(__file__).parent / Path(f"./pipelines/{workflow}.yaml")
-
-    with open(p, "r") as f:
-        workflow_config = yaml.safe_load(f)
+def run_ci(files: list[Path], workflow: str | list[str]):
+    if isinstance(workflow, str):
+        p = Path(__file__).parent / Path(f"./pipelines/{workflow}.yaml")
+        with open(p, "r") as f:
+            workflow_config = yaml.safe_load(f)
+    elif isinstance(workflow, list):
+        workflow_config = {"steps" : [{"task" : step, "config" : {}} for step in workflow]}
 
     logger.debug(workflow_config)
 
     for step in workflow_config["steps"]:
-        print(step)
-        module = importlib.import_module(f".tasks.{step["task"]}", "CI")
-        function = getattr(module, "entry")
+        section = int(50 - len(step['task']) / 2) * "-"
+        header = section + f" {step['task'].upper()} " + section
+        logger.info(header)
+        logger.debug(f"STEP: {step}")
 
-        print(function)
+        try:
+            module = importlib.import_module(f".tasks.{step["task"]}", "CI")
+        except ModuleNotFoundError:
+            logger.error(f"Module {step['task']} not found. Skipping...")
+            continue
 
-        function(files, step)
+        try:
+            function = getattr(module, "entry")
+        except AttributeError:
+            logger.error(f"{step['task']}: Entry function not found. Skipping...")
+            continue
+
+        try:
+            function(files=files, config=step.get('config', {}))
+        except TypeError:
+            logger.error("Bad argument given to function:")
+            logger.error("FUNCTION SIGNATURE: %s", inspect.signature(function))
+            logger.error("STEP DATA: %s", step)
+            continue
+        except Exception as e:
+            logger.error("")
+            logger.error("------- An exception occurred when running this step: -------")
+            logger.error(e)
+            for line in traceback.format_exc().splitlines():
+                logger.error(line)
+            logger.error("")
+            continue
 
 def main(args: Namespace):
     if args.workflow:
         logger.info(f"Running workflow: {args.workflow[0]}")
         run_ci(files=[Path(f) for f in args.file], workflow=args.workflow[0])
-
     else:
-        if args.lint:
-            lint_step(files=[Path(f) for f in args.file], lint_config={})
-
-        if args.format:
-            format_step(files=[Path(f) for f in args.file])
-
-        if args.compile:
-            compile_step(files=[Path(f) for f in args.file], workflow_config={})
-
-        if args.test:
-            test_step(files=[Path(f) for f in args.file], workflow_config={})
-
-        if args.synthesize:
-            synthesize_step(files=[Path(f) for f in args.file], workflow_config={})
+        run_ci(files=[Path(f) for f in args.file], workflow=args.task)
 
 if __name__ == '__main__':
     argparse = ArgumentParser()
@@ -139,54 +81,17 @@ if __name__ == '__main__':
     )
 
     argparse.add_argument(
-        "-l", "--lint",
-        action="store_true",
-        help="Run linting step."
-    )
-
-    argparse.add_argument(
-        "-fx", "--fix-lint",
-        action="store_true",
-        help="Fix linting errors."
-    )
-
-    argparse.add_argument(
-        "-fm", "--format",
-        action="store_true",
-        help="Run formatting step."
-    )
-
-    argparse.add_argument(
-        "-c", "--compile",
-        action="store_true",
-        help="Run compilation step."
-    )
-
-    argparse.add_argument(
-        "-t", "--test",
-        action="store_true",
-        help="Run testing step."
-    )
-
-    argparse.add_argument(
-        "-s", "--synthesize",
-        action="store_true",
-        help="Run synthesis step."
-    )
-
-    argparse.add_argument(
-        "-ts", "--tasks",
-        type=str,
+        "-t", "--task",
         nargs="+",
-        help="Custom tasks to run."
+        help="Run specified task."
     )
 
     args = argparse.parse_args()
 
     print(args.__dict__)
 
-    if args.workflow and len([v for v in args.__dict__.values() if v])>2:  # 2 because -w and -f are always present
-        print("Cannot run workflow with individual steps")
+    if args.workflow and args.task:
+        print("Cannot run workflow and task at the same time.")
         exit(1)
 
     main(args)

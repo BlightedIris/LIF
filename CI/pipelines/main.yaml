@@ -2,9 +2,14 @@ title: Main CI Pipeline
 description: Does the complete flow from linting to synthesis
 steps:
   - task: format
+    config:
+      style: encephelopod
   - task: lint
-  - task: fix
+    config:
+      verbose: False
+      fix-warnings: True
+      fix-errors: True
+      reformat: True
   - task: compile
   - task: test
   - task: synthesize
-  - task: deploy
