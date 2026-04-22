@@ -95,46 +95,9 @@ if __name__ == '__main__':
     )
 
     argparse.add_argument(
-        "-l", "--lint",
-        action="store_true",
-        help="Run linting step."
-    )
-
-    argparse.add_argument(
-        "-fx", "--fix-lint",
-        action="store_true",
-        help="Fix linting errors."
-    )
-
-    argparse.add_argument(
-        "-fm", "--format",
-        action="store_true",
-        help="Run formatting step."
-    )
-
-    argparse.add_argument(
-        "-c", "--compile",
-        action="store_true",
-        help="Run compilation step."
-    )
-
-    argparse.add_argument(
-        "-t", "--test",
-        action="store_true",
-        help="Run testing step."
-    )
-
-    argparse.add_argument(
-        "-s", "--synthesize",
-        action="store_true",
-        help="Run synthesis step."
-    )
-
-    argparse.add_argument(
-        "-ts", "--tasks",
-        type=str,
+        "-t", "--task",
         nargs="+",
-        help="Custom tasks to run."
+        help="Run specified task."
     )
 
     args = argparse.parse_args()
