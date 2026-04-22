@@ -26,7 +26,7 @@ class Formatter(logging.Formatter):
         format = "%(asctime)s | %(name)s | %(levelname)s | %(message)s"
 
         self.FORMATS = {
-            logging.DEBUG: grey + format + reset,
+            logging.DEBUG: white + format + reset,
             logging.INFO: grey + format + reset,
             logging.WARNING: yellow + format + reset,
             logging.ERROR: red + format + reset,
