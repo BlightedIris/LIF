@@ -28,7 +28,27 @@ def format_step(files: list[Path], format_config: dict, problems: list = []):
     logger.info("Running Formatting step")
 
     if format := format_config.get("style", None):
-        module = importlib.import_module("formats." + format)
+        module = importlib.import_module("format_styles." + format)
+        logger.info(f"Running {format} style.")
+        if not getattr(module,"TOOL"):
+            logger.error("TOOL variable not defined. Can't check tool status...")
+            return False
+        else:
+            logger.debug(f"TOOL: {module.TOOL}")
+            check_tooling(module.TOOL)
+
+        logger.debug(f"FLAGS: {module.FORMAT_FLAGS}")
+    else:
+        logger.error("No style provided. Skipping step...")
+        return False
+
+
+    if not getattr(module,"format"):
+        logger.error("Formatting entry point not found. Skipping step...")
+        return False
+
+    for file in files:
+        module.format(file.absolute(), format_config.get("in-place", False))
 
     # for file in files:
     # if format_config.get("fix-lint-warnings"):
@@ -73,8 +93,8 @@ def run_ci(workflow: str, files: list[Path]):
                     format_config=workflow_config['steps'].get("format"),
                     problems=problems)
 
-        lint_step(files=files,
-                             lint_config=workflow_config['steps'].get("lint"))
+        # lint_step(files=files,
+        #                      lint_config=workflow_config['steps'].get("lint"))
 
     # if compiler_config := workflow_config["steps"].get("compile", False):
     #     compile_step(files=files, workflow_config=compiler_config)
