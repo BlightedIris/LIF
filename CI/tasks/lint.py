@@ -67,7 +67,7 @@ def check_lintable_extension(file: Path):
         logger.error(f"File {file} is not lintable.")
     return False
 
-def lint(files: list[Path], config: linter):
+def entry(files: list[Path], config: linter):
     outcomes = []
 
     for file in files:
@@ -76,7 +76,7 @@ def lint(files: list[Path], config: linter):
             continue
 
         if file.is_dir():
-            outcomes += lint(list(file.iterdir()), config)
+            outcomes += entry(list(file.iterdir()), config)
 
         elif check_lintable_extension(file):
             outcomes.append(lint_file(file, linter=config))
