@@ -1,28 +1,34 @@
-# This python file will serve to format files according to linting rules of verilator
+from logging import getLogger
+import importlib
 from pathlib import Path
-from enum import Enum
-from dataclasses import dataclass
 
-class HandableWarning(Enum):
-    EOFNEWLINE = 0
-    UNUSEDPARAM = 1
-    UNUSEDSIGNAL = 2
+logger = getLogger(__name__)
 
-@dataclass
-class formater:
-    style: str = "verible-verilog-format"
+# CONSTANTS
+STYLE    = "encephelopod"
+INPLACE  = True
 
-def extract_warnings(log: str):
-    return []
+DEFAULTS = {
+    "style": STYLE,
+    "inplace": INPLACE
+}
 
-def handle_warning(log: str, file: Path):
-    warnings = extract_warnings(log)
-    for warning in warnings:
-        match warning:
-            case HandableWarning.EOFNEWLINE:
-                print(f"EOF newline warning in {file}, adding newline.")
-                with open(file, "a") as f:
-                    f.write("\n")
+# ENTRY POINT
+def entry(files: list[Path], config: dict = DEFAULTS):
+    config = DEFAULTS | config
+    try:
+        module = importlib.import_module("CI.styles." + config['style'])
+    except Exception as e:
+        logger.error("Formatting module not found. Skipping step...")
+        logger.error(e)
+        return False
 
-def entry(files, config):
-    print("Hello from entry")
+    logger.info(f"Running {config['style']} style.")
+
+    if not getattr(module, "format"):
+        logger.error("Formatting entry point not found. Skipping step...")
+        return False
+
+    module.format(files, config.get("inplace", False))
+
+    return True
