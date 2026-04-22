@@ -1,21 +1,17 @@
 from argparse import ArgumentParser
 from subprocess import run
+from pathlib import Path
+from typing import NamedTuple
+from logging import getLogger
+
+logger = getLogger("ENCEPHELOPOD")
 # This file should only impact aesthetics of the file and correct non functional warnings
-def eofnewline(file):
-    with open(file, 'a') as f:
-        content = f.read()
-        if not content.endswith('\n'):
-            f.write('\n')
+# Should formatting files require a single tool? Makes it a lot easier to maintain, and if a new tool comes by, we can
+# Just emulate the standards with its own CLI. Not sure if it makes a lot of sense to make this super generic.
 
-def get_formatting_params(tool) -> list[str]:
-    match tool:
-        case "verible-verilog-format":
-            return get_verible_format_flags()
-        case _:
-            return []
+TOOL = "verible-verilog-format"
 
-def get_verible_format_flags():
-    return [
+FORMAT_FLAGS = [
         "--column_limit", "120",
         "--indentation_spaces", "4",
         "--assignment_statement_alignment", "align",
@@ -31,11 +27,29 @@ def get_verible_format_flags():
         "--port_declarations_right_align_unpacked_dimensions", "true",
         "--struct_union_members_alignment", "align",
         "--wrap_end_else_clauses", "true",
+        "--inplace", "true"
     ]
 
-def main():
-    return True
+def eofnewline(file: Path):
+    with open(file, 'a') as f:
+        content = f.read()
+        if not content.endswith('\n'):
+            f.write('\n')
 
+def format(file: Path, inplace: bool):
+    logger.info("Formating %s", file)
+
+    cmd = [TOOL] +  FORMAT_FLAGS + [file]
+
+    p = run(
+        cmd,
+        capture_output=True, shell=True, text=True
+    )
+
+    logger.info(p.stdout)
+    logger.warning(p.stderr)
+
+    return True
 
 if __name__ == '__main__':
 
@@ -57,15 +71,3 @@ if __name__ == '__main__':
     )
 
     args = argparse.parse_args()
-
-    cmd = [args.tool, "--inplace"] + get_formatting_params(args.tool) + [args.file[0]]
-
-    p = run(
-        cmd,
-        capture_output=True, shell=True, text=True
-    )
-
-    print(p.stdout)
-    print(p.stderr)
-
-    main()
