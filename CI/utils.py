@@ -1,9 +1,10 @@
 from subprocess import run
+from pathlib import Path
 import logging
 
 logger = logging.getLogger(__name__.upper())
 
-def check_tooling(tool):
+def check_tooling(tool: str):
     # Check if tool is installed
     process = run(
         [tool, "--version"],
@@ -16,3 +17,10 @@ def check_tooling(tool):
         logger.warning("Tool not installed! Please install it and add it to the PATH")
         logger.debug(f"Return code: {process.returncode}")
         raise Exception(tool.capitalize() + " not installed")
+
+def check_valid_file_type(file: Path, valid_extensions):
+    if file.suffix in valid_extensions:
+        return True
+    else:
+        logger.error(f"File {file} is not valid.")
+    return False
