@@ -1,10 +1,10 @@
 from argparse import ArgumentParser
 from subprocess import run
 from pathlib import Path
-from logging import getLogger
+from lib.logger import Logger
 from CI.utils import check_tooling
 
-logger = getLogger("ENCEPHELOPOD")
+logger = Logger.getLogger("ENCEPHELOPOD")
 
 # VARIABLES
 TOOL = "verible-verilog-format"

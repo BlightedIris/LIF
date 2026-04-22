@@ -1,9 +1,9 @@
 from subprocess import run
 from pathlib import Path
-from logging import getLogger
+from lib.logger import Logger
 from CI.utils import check_tooling, check_valid_file_type
 
-logger = getLogger(__name__.upper())
+logger = Logger.getLogger(__name__)
 
 TOOL = "verilator"
 VERBOSE = True
@@ -56,8 +56,10 @@ def lint_file(file: Path, config: dict):
                         logger.warning(line)
                     elif line_type == "error":
                         logger.error(line)
-    logger.info("--------------------------------------")
+    else:
+        logger.success("Linting Passed!")
 
+    logger.info("--------------------------------------")
     return problems
 
 
