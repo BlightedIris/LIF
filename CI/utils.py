@@ -1,8 +1,8 @@
 from subprocess import run
 from pathlib import Path
-import logging
+from lib.logger import Logger
 
-logger = logging.getLogger(__name__.upper())
+logger = Logger.getLogger(__name__.upper())
 
 def check_tooling(tool: str):
     # Check if tool is installed

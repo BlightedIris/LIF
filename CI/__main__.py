@@ -4,11 +4,10 @@ from pathlib import Path
 import yaml
 import importlib
 import traceback
+from lib.logger import Logger
+from logging import ERROR
 
-from logging import getLogger
-
-
-logger = getLogger("CI")
+logger = Logger.getLogger("CI")
 
 def run_ci(files: list[Path], workflow: str | list[str]):
     if isinstance(workflow, str):
@@ -21,13 +20,10 @@ def run_ci(files: list[Path], workflow: str | list[str]):
     logger.debug(workflow_config)
 
     for step in workflow_config["steps"]:
-        section = int(50 - len(step['task']) / 2) * "-"
-        header = section + f" {step['task'].upper()} " + section
-        logger.info(header)
-        logger.debug(f"STEP: {step}")
+        logger.title(title=step['task'].upper() , separator="#")
 
         try:
-            module = importlib.import_module(f".tasks.{step["task"]}", "CI")
+            module = importlib.import_module(f"CI.tasks.{step['task']}")
         except ModuleNotFoundError:
             logger.error(f"Module {step['task']} not found. Skipping...")
             continue
@@ -42,16 +38,13 @@ def run_ci(files: list[Path], workflow: str | list[str]):
             function(files=files, config=step.get('config', {}))
         except TypeError:
             logger.error("Bad argument given to function:")
-            logger.error("FUNCTION SIGNATURE: %s", inspect.signature(function))
-            logger.error("STEP DATA: %s", step)
+            logger.error(f"FUNCTION SIGNATURE: {inspect.signature(function)}")
+            logger.error(f"STEP DATA: {step}")
             continue
         except Exception as e:
-            logger.error("")
-            logger.error("------- An exception occurred when running this step: -------")
-            logger.error(e)
-            for line in traceback.format_exc().splitlines():
-                logger.error(line)
-            logger.error("")
+            logger.section(header="Unhandled exception",
+                           message=traceback.format_exc(),
+                           level=ERROR)
             continue
 
 def main(args: Namespace):
@@ -59,6 +52,7 @@ def main(args: Namespace):
         logger.info(f"Running workflow: {args.workflow[0]}")
         run_ci(files=[Path(f) for f in args.file], workflow=args.workflow[0])
     else:
+        logger.info(f"Running task: {args.task}", )
         run_ci(files=[Path(f) for f in args.file], workflow=args.task)
 
 if __name__ == '__main__':
