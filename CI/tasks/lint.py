@@ -39,7 +39,7 @@ def lint_file(file: Path, config: dict):
     }
 
     if proc.stderr:
-        logger.info("STD. ERR:")
+        logger.warning("STD. ERR:")
         line_type = ""
         for line in proc.stderr.splitlines():
             if line.startswith("%"):
