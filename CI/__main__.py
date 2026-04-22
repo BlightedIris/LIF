@@ -82,10 +82,10 @@ if __name__ == '__main__':
 
     args = argparse.parse_args()
 
-    print(args.__dict__)
+    logger.debug(args.__dict__)
 
     if args.workflow and args.task:
-        print("Cannot run workflow and task at the same time.")
+        logger.error("Cannot run workflow and task at the same time.")
         exit(1)
 
     main(args)
