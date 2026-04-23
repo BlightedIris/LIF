@@ -14,7 +14,7 @@ DEFAULTS = {
 }
 
 # ENTRY POINT
-def entry(files: list[Path], config: dict = DEFAULTS):
+def entry(file: Path, config: dict = DEFAULTS):
     config = DEFAULTS | config
     try:
         module = importlib.import_module("CI.styles." + config['style'])
@@ -29,7 +29,7 @@ def entry(files: list[Path], config: dict = DEFAULTS):
         logger.error("Formatting entry point not found. Skipping step...")
         return False
 
-    module.format(files, config.get("inplace", False))
+    module.format(file, config.get("inplace", False))
 
     logger.success("Formated Successfully!")
 
