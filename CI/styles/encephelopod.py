@@ -28,29 +28,27 @@ FORMAT_FLAGS = [
     ]
 
 # ENTRY POINT
-def format(files: list[Path], inplace: bool = True):
+def format(file: Path, inplace: bool = True):
     check_tooling(TOOL)
 
-    for file in files:
-        logger.info("Formating %s", file)
+    logger.info("Formating %s", file)
 
-        if inplace:
-            FORMAT_FLAGS.extend(["--inplace", "true"])
+    if inplace:
+        FORMAT_FLAGS.extend(["--inplace", "true"])
 
-        cmd = [TOOL] + FORMAT_FLAGS + [file.as_posix()]
+    cmd = [TOOL] + FORMAT_FLAGS + [file.as_posix()]
 
-        p = run(
-            cmd,
-            capture_output=True, shell=True, text=True
-        )
-        for line in p.stdout.splitlines():
-            logger.info(p.stdout)
-        for line in p.stderr.splitlines():
-            if line == "true: No such file or directory":
-                continue
-            logger.error(line)
+    p = run(
+        cmd,
+        capture_output=True, shell=True, text=True
+    )
+    for line in p.stdout.splitlines():
+        logger.info(p.stdout)
+    for line in p.stderr.splitlines():
+        if line == "true: No such file or directory":
+            continue
+        logger.error(line)
 
-    return True
 
 if __name__ == '__main__':
 
