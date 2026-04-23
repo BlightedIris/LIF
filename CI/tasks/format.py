@@ -2,7 +2,7 @@ from lib.logger import Logger
 import importlib
 from pathlib import Path
 
-logger = Logger.getLogger(__name__)
+logger: Logger = Logger.getLogger(__name__)
 
 # CONSTANTS
 STYLE    = "encephelopod"
