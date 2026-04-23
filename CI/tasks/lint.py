@@ -1,7 +1,8 @@
 from subprocess import run
 from pathlib import Path
 from lib.logger import Logger
-from CI.utils import check_tooling, check_valid_file_type
+from CI.utils import check_tooling, check_valid_file_type, FailedStep
+from logging import FAILURE, SUCCESS
 
 logger: Logger = Logger.getLogger(__name__)
 
@@ -9,13 +10,24 @@ TOOL = "verilator"
 VERBOSE = True
 FAIL_ON_WARNING = False
 LINTABLE_FILES = [".sv", ".v"]
+FIX_WARNINGS = False
+FIX_ERRORS = False
+REFORMAT = True
 
 DEFAULTS = {
     "tool" : TOOL,
     "verbose" : VERBOSE,
-    "fail_on_warning" : FAIL_ON_WARNING,
-    "lintable_files" : LINTABLE_FILES
+    "fail-on-warning" : FAIL_ON_WARNING,
+    "lintable_files" : LINTABLE_FILES,
+    "fix-warnings": FIX_WARNINGS,
+    "fix-errors" : FIX_ERRORS,
+    "reformat" : REFORMAT
 }
+
+def get_stats(problems):
+    warnings = "Warnings:\n" + "\n".join(problems['warnings'])
+    errors  = "Errors:\n" + "\n".join(problems['errors']) if problems['errors'] else ""
+    return warnings + errors
 
 def lint_file(file: Path, config: dict):
     header = f"Linting {file}"
@@ -23,7 +35,7 @@ def lint_file(file: Path, config: dict):
 
     cmd = [config['tool'], "--lint-only", "-Wall"]
 
-    if not config['fail_on_warning']:
+    if not config['fail-on-warning']:
         cmd.append("-Wno-fatal")
 
     logger.debug(f"Running command: {' '.join(cmd + [file.as_posix()])}")
@@ -39,32 +51,36 @@ def lint_file(file: Path, config: dict):
     }
 
     if proc.stderr:
-        logger.warning("STD. ERR:")
         line_type = ""
         for line in proc.stderr.splitlines():
             if line.startswith("%"):
                 if "%Warning" in line:
-                    logger.warning(line)
                     line_type = "warning"
-                    problems["warnings"] = problems.get("warnings", []) + [line]
+                    problems["warnings"] += [line]
                 elif r"%Error" in line:
-                    logger.error(line)
                     line_type = "error"
-                    problems["errors"] = problems.get("errors", []) + [line]
-            else:
-                if config['verbose']:
-                    if line_type == "warning":
-                        logger.warning(line)
-                    elif line_type == "error":
-                        logger.error(line)
+                    problems["errors"] += [line]
+
+            elif config['verbose']:
+                if line_type == "warning":
+                    problems["warnings"] += [line]
+                elif line_type == "error":
+                    problems["warnings"] += [line]
+
+        if problems['errors']:
+            raise FailedStep("lint", get_stats(problems=problems))
+        else:
+            logger.section(header="Linting Passed!", message="Details:\n" + get_stats(problems=problems), level=SUCCESS)
     else:
         logger.success("Linting Passed!")
 
     logger.separator()
-    return problems
 
 
-def entry(files: list[Path], config: dict = DEFAULTS):
+    return True
+
+
+def entry(file: Path, config: dict = DEFAULTS):
     logger.info("Running Lint step")
     config = DEFAULTS | config
 
@@ -73,16 +89,16 @@ def entry(files: list[Path], config: dict = DEFAULTS):
     logger.info("Proceeding...")
 
     outcomes = []
-    for file in files:
-        if not file.exists():
-            logger.error(f"Path {file} does not exist.")
-            continue
+    if not file.exists():
+        logger.error(f"Path {file} does not exist.")
+        return False
 
-        if file.is_dir():
-            outcomes += entry(list(file.iterdir()), config)
-
-        elif check_valid_file_type(file, LINTABLE_FILES):
-            outcomes.append(lint_file(file, config=config))
+    elif check_valid_file_type(file, LINTABLE_FILES):
+        try:
+            outcome = lint_file(file, config=config)
+            outcomes.append(outcome)
+        except FailedStep as e:
+            logger.section(header="Failed Linting!", message=f"Failed linting due to:\n{e.errors}", level=FAILURE)
 
     if config['fix-warnings']:
         pass
