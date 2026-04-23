@@ -54,7 +54,6 @@ def run_ci(files: list[Path], workflow: str | list[str]):
                     logger.error(f"FUNCTION SIGNATURE: {inspect.signature(function)}")
                     logger.error(f"STEP DATA: {step}")
                     continue
-
                 except Exception as e:
                     logger.section(header="Unhandled exception",
                                 message=traceback.format_exc(),
