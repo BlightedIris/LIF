@@ -10,42 +10,46 @@ from logging import ERROR
 logger = Logger.getLogger("CI")
 
 def run_ci(files: list[Path], workflow: str | list[str]):
-    if isinstance(workflow, str):
-        p = Path(__file__).parent / Path(f"./pipelines/{workflow}.yaml")
-        with open(p, "r") as f:
-            workflow_config = yaml.safe_load(f)
-    elif isinstance(workflow, list):
-        workflow_config = {"steps" : [{"task" : step, "config" : {}} for step in workflow]}
+    for file in files:
+        if Path(file).is_dir():
+            run_ci(list(Path(file).iterdir()), workflow=workflow)
+        else:
+            if isinstance(workflow, str):
+                p = Path(__file__).parent / Path(f"./pipelines/{workflow}.yaml")
+                with open(p, "r") as f:
+                    workflow_config = yaml.safe_load(f)
+            elif isinstance(workflow, list):
+                workflow_config = {"steps" : [{"task" : step, "config" : {}} for step in workflow]}
 
-    logger.debug(workflow_config)
+            logger.debug(workflow_config)
 
-    for step in workflow_config["steps"]:
-        logger.title(title=step['task'].upper() , separator="#")
+            for step in workflow_config["steps"]:
+                logger.title(title=step['task'].upper() , separator="#")
 
-        try:
-            module = importlib.import_module(f"CI.tasks.{step['task']}")
-        except ModuleNotFoundError:
-            logger.error(f"Module {step['task']} not found. Skipping...")
-            continue
+                try:
+                    module = importlib.import_module(f"CI.tasks.{step['task']}")
+                except ModuleNotFoundError:
+                    logger.error(f"Module {step['task']} not found. Skipping...")
+                    continue
 
-        try:
-            function = getattr(module, "entry")
-        except AttributeError:
-            logger.error(f"{step['task']}: Entry function not found. Skipping...")
-            continue
+                try:
+                    function = getattr(module, "entry")
+                except AttributeError:
+                    logger.error(f"{step['task']}: Entry function not found. Skipping...")
+                    continue
 
-        try:
-            function(files=files, config=step.get('config', {}))
-        except TypeError:
-            logger.error("Bad argument given to function:")
-            logger.error(f"FUNCTION SIGNATURE: {inspect.signature(function)}")
-            logger.error(f"STEP DATA: {step}")
-            continue
-        except Exception as e:
-            logger.section(header="Unhandled exception",
-                           message=traceback.format_exc(),
-                           level=ERROR)
-            continue
+                try:
+                    function(files=files, config=step.get('config', {}))
+                except TypeError:
+                    logger.error("Bad argument given to function:")
+                    logger.error(f"FUNCTION SIGNATURE: {inspect.signature(function)}")
+                    logger.error(f"STEP DATA: {step}")
+                    continue
+                except Exception as e:
+                    logger.section(header="Unhandled exception",
+                                message=traceback.format_exc(),
+                                level=ERROR)
+                    continue
 
 def main(args: Namespace):
     if args.workflow:
@@ -71,7 +75,7 @@ if __name__ == '__main__':
         type=str,
         required=True,
         nargs="+",
-        help="The files to execute the workflow on."
+        help="The files to execute the workflow on. Can be a directory and it will be processed recursively."
     )
 
     argparse.add_argument(
