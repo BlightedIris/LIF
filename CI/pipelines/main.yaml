@@ -13,7 +13,7 @@ steps:
       reformat: True
   - task: compile
     config:
-      destination: /modules
+      destination: modules
       to-binary: True
       to-cpp: True
       to-exe: True
