@@ -56,7 +56,6 @@ def entry(file: Path, config: dict):
     if config['to-cpp']:
         cmd += [config["to-cpp-arg"]]
 
-    cmd += ["-Mdir", bin_dir.as_posix()[1:], file.as_posix()]
+    cmd += ["-Mdir", bin_dir.as_posix(), file.as_posix()]
     run_compile_command(cmd)
 
-    
