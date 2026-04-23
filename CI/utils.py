@@ -4,6 +4,11 @@ from lib.logger import Logger
 
 logger = Logger.getLogger(__name__.upper())
 
+class FailedStep(Exception):
+    def __init__(self, step, errors):
+        super().__init__(f"Failed Step: {step}.")
+        self.errors = errors
+
 def check_tooling(tool: str):
     # Check if tool is installed
     process = run(
