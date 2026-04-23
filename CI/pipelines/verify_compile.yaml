@@ -1,0 +1,16 @@
+title: Verify + Compile Pipeline
+description: Verifies files and if everything is OK, compiles them
+steps:
+  - task: format
+    config:
+      style: encephelopod
+  - task: lint
+    config:
+      fail-on-warning: False
+      verbose: False
+      fix-warnings: True
+      fix-errors: True
+      reformat: True
+  - task: compile
+    config:
+      destination: modules
