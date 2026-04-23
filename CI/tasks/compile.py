@@ -28,15 +28,6 @@ DEFAULTS = {
     "to-exe-arg" : TO_EXE_ARG
 }
 
-def run_compile_command(cmd):
-    p = run(
-            cmd, shell=True, text=True, capture_output=True
-        )
-
-    print(p.stdout)
-    print(p.stderr)
-
-
 def entry(file: Path, config: dict):
     config = DEFAULTS | config
     header = f"Compiling {file}"
@@ -57,5 +48,10 @@ def entry(file: Path, config: dict):
         cmd += [config["to-cpp-arg"]]
 
     cmd += ["-Mdir", bin_dir.as_posix(), file.as_posix()]
-    run_compile_command(cmd)
 
+    p = run(cmd, shell=True, text=True, capture_output=True)
+
+    print(p.stdout)
+    print(p.stderr)
+
+    return True
