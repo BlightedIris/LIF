@@ -6,10 +6,20 @@ steps:
       style: encephelopod
   - task: lint
     config:
+      fail-on-warning: False
       verbose: False
       fix-warnings: True
       fix-errors: True
       reformat: True
   - task: compile
+    config:
+      destination: /modules
+      to-binary: True
+      to-cpp: True
+      to-exe: True
   - task: test
+    config:
+      - neuron_suite
   - task: synthesize
+    config:
+      target: CycloneV
