@@ -13,13 +13,16 @@ The CI pipeline follows this flow:
 - Testing should be a dedicated step in the CI pipeline # Done
   - If a test for a module doesn't exist, then flag that but don't mark as a failure
 
+- Schemas:
+  - Figure out a way of adding a schema that we can in theory check everything against.
+
 # Dependencies
 [uv](https://github.com/astral-sh/uv)
 [verliator](https://github.com/verilator/verilator)
 [verible verilog suite](https://github.com/chipsalliance/verible)
 
 CI to be ran using:
-`uv run -m ci -w {workflow}`
+`uv run -m ci -w {workflow} -f {files or directories}`
 where workflow is the name of the file to be used. The file needs to exist inside pipelines.
 example:
-`uv run -m ci -w main`
+`uv run -m ci -w main -f .\modules\neuron`
