@@ -5,3 +5,4 @@ work
 .*
 *.log
 *.pyc
+modules/*/cpp/*
