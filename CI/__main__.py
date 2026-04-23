@@ -9,8 +9,14 @@ from logging import ERROR
 
 logger = Logger.getLogger("CI")
 
+VALID_FILE_TYPES = [".sv", ".v"]
+
 def run_ci(files: list[Path], workflow: str | list[str]):
     for file in files:
+        if not file.is_dir() and (file.suffix not in VALID_FILE_TYPES):
+            logger.warning("Invalid file type... skipping")
+            continue
+
         if Path(file).is_dir():
             run_ci(list(Path(file).iterdir()), workflow=workflow)
         else:
@@ -39,12 +45,16 @@ def run_ci(files: list[Path], workflow: str | list[str]):
                     continue
 
                 try:
-                    function(files=files, config=step.get('config', {}))
+                    result = function(file=file, config=step.get('config', {}))
+                    if not result:
+                        break
+
                 except TypeError:
                     logger.error("Bad argument given to function:")
                     logger.error(f"FUNCTION SIGNATURE: {inspect.signature(function)}")
                     logger.error(f"STEP DATA: {step}")
                     continue
+
                 except Exception as e:
                     logger.section(header="Unhandled exception",
                                 message=traceback.format_exc(),
