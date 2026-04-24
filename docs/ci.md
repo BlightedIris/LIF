@@ -26,3 +26,6 @@ CI to be ran using:
 where workflow is the name of the file to be used. The file needs to exist inside pipelines.
 example:
 `uv run -m ci -w main -f .\modules\neuron`
+
+# Look into simulation and testing with Verilator:
+https://github.com/fadialzammar/verilator-tutorials/blob/main/Introduction/README.md
