@@ -12,3 +12,6 @@ dependencies = [
     "pandas>=3.0.2",
     "seaborn>=0.13.2",
 ]
+
+[tool.uv]
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]
