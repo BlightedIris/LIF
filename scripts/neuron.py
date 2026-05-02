@@ -16,20 +16,20 @@ class Neuron(nn.Module):
 
 
     def forward(self, inp: torch.Tensor, state: NeuronState) -> tuple[torch.Tensor, NeuronState]:
-        z = ((state.v + inp) > self.threshold).absolute()
-        print(z)
+        z = (state.v + inp > self.threshold)
         if z:
-            v_new = state.v * (1 - z)
+            v_new = state.v * (1 - int(z))
         else:
             v_new = self.calculate_decay(inp, state)
 
-        return z, NeuronState(v=v_new)
+        return torch.Tensor([z]), NeuronState(v=v_new)
 
-    def calculate_decay(self, inp , state: NeuronState):
+    def calculate_decay(self, inp: torch.Tensor, state: NeuronState):
         if inp:
             return torch.tensor([floor(state.v + inp)])
         elif state.v < self.gate:
             return torch.tensor([floor(state.v + (self.gate - state.v)/self.refractory_power)])
         else:
-            return torch.tensor([floor(state.v - state.v /self.decay)])
+            reduction = torch.tensor([floor(state.v - state.v /self.decay)])
+            return reduction if reduction > self.gate else torch.tensor([self.gate])
 
