@@ -30,6 +30,6 @@ class Neuron(nn.Module):
         elif state.v < self.gate:
             return torch.tensor([floor(state.v + (self.gate - state.v)/self.refractory_power)])
         else:
-            reduction = torch.tensor([floor(state.v - state.v /self.decay)])
+            reduction = torch.tensor([floor(state.v - (state.v - self.gate)/self.decay)])
             return reduction if reduction > self.gate else torch.tensor([self.gate])
 
