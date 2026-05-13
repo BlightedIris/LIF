@@ -3,6 +3,8 @@ import torch.nn as nn
 from neuron import Neuron
 
 class Network(nn.Module):
+    # TODO think about how to pass individual inhibitions to each output neuron, instead of a single inhibition strength for all neurons. 
+    # Maybe a matrix of inhibition strengths that is applied to the previous output spikes and added to the input of the output layer.
     def __init__(self, layers: list[int], inhibit_strength: float):
         super().__init__()
         
@@ -28,7 +30,7 @@ class Network(nn.Module):
         for i, (fc, lif, state) in enumerate(zip(self.fc_layers, self.lif_layers, states)):
             inp = fc(inp)
 
-            if i == self.output_idinp and prev_out is not None:
+            if i == self.output_idx and prev_out is not None:
                 # Add inhibition from previous output spikes to the input of the output layer.
                 inp = inp + prev_out @ self.W_inh.T
  
