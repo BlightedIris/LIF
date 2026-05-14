@@ -1,9 +1,13 @@
 import torch
 
-def latency_encode(inp: torch.Tensor, T: int) -> torch.Tensor:
-    # Takes in pixel intensities in [0, 1] and encodes them as spike times over T time steps.
-    # Used only as input encoding for the first layer of the network.
-    spike_times = ((1.0 - inp) * T).long().clamp(0, T - 1)
-    t_indices = torch.arange(T, device=inp.device).view(T, 1, 1)
+def latency_encode(stimulus_intensity: torch.Tensor, time_steps: int) -> torch.Tensor:
+    """
+    Literally only does this:
+    If input value is important (close to 1.0), it should spike early (close to t=0).
+    If input value is unimportant (close to 0.0), it should spike late (close to t=time_steps-1).
+    Then we get a table of spikes per neuron per timestep, which is what the network expects as input.
+    """
+    spike_times = ((1.0 - stimulus_intensity) * time_steps).long().clamp(0, time_steps - 1)
+    t_indices = torch.arange(time_steps, device=stimulus_intensity.device).view(time_steps, 1, 1)
     spikes = (spike_times.unsqueeze(0) == t_indices).float()
     return spikes

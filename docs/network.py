@@ -47,7 +47,7 @@ class SpikingMNIST(nn.Module):
 
             # inject lateral inhibition into output layer input
             if i == self.output_idx and prev_out is not None:
-                x = x + prev_out @ self.W_inh.T
+                x = x + prev_out @ self.W_inh.time_steps
 
             # apply LIF dynamics
             x, new_state = lif(x, state)
@@ -56,15 +56,13 @@ class SpikingMNIST(nn.Module):
         return x, new_states
 
 
-def latency_encode(x: torch.Tensor, T: int) -> torch.Tensor:
+def latency_encode(stimulus_intensity: torch.Tensor, time_steps: int) -> torch.Tensor:
     """
-    Convert pixel intensities to spike times.
-
-    x:       [batch, 784], values in [0, 1]
-    T:       number of timesteps
-    returns: [T, batch, 784] spike tensor
+    Literally only does this:
+    If input value is important (close to 1.0), it should spike early (close to t=0).
+    If input value is unimportant (close to 0.0), it should spike late (close to t=time_steps-1).
     """
-    spike_times = ((1.0 - x) * T).long().clamp(0, T - 1)
-    t_indices = torch.arange(T, device=x.device).view(T, 1, 1)
+    spike_times = ((1.0 - stimulus_intensity) * time_steps).long().clamp(0, time_steps - 1)
+    t_indices = torch.arange(time_steps, device=stimulus_intensity.device).view(time_steps, 1, 1)
     spikes = (spike_times.unsqueeze(0) == t_indices).float()
     return spikes

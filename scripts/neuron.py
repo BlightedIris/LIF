@@ -7,7 +7,7 @@ class NeuronState(NamedTuple):
     v: torch.Tensor
 
 class Neuron(nn.Module):
-    def __init__(self, threshold: int, decay: int, gate: int, refractory_power: int):
+    def __init__(self, threshold: float, decay: float, gate: float, refractory_power: float):
         super().__init__()
 
         # Parameters, are exposed to the optimiser!
@@ -22,8 +22,8 @@ class Neuron(nn.Module):
         # Brancheless if-else to compute decayed voltage:
         v_decayed = torch.where(
             v_above_gate,
-            torch.floor(state.v - (state.v - self.gate) / self.decay).clamp(min=self.gate),
-            torch.floor(state.v + (self.gate - state.v) / self.refractory_power),
+            (state.v - (state.v - self.gate) / self.decay).clamp(min=self.gate),
+            state.v + (self.gate - state.v) / self.refractory_power,
         )
 
         v_integrated = v_decayed + inp
