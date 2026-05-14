@@ -5,22 +5,29 @@ from neuron import Neuron
 class Network(nn.Module):
     # TODO think about how to pass individual inhibitions to each output neuron, instead of a single inhibition strength for all neurons. 
     # Maybe a matrix of inhibition strengths that is applied to the previous output spikes and added to the input of the output layer.
-    def __init__(self, layers: list[int], inhibit_strength: float):
+    # NOTE: the inhibition per synapse corresponds to negative weights. 
+    # It is possible that the optimiser will learn to make some of these weights positive, which would correspond to excitatory connections,
+    # and some negative, which would correspond to inhibitory connections.
+    # This could be an interesting emergent behaviour, but it might also make training unstable. We could try both and see what happens.
+    def __init__(self, layers: list[int]):
         super().__init__()
         
+        # Linear also generates parameters (weights and biases) that are exposed to the optimiser!
+        # A bias in this context is a representation of tonic depolarization — a constant input current that makes the neuron more likely to fire.
+        # It might be useful, but we can also try without it (by setting bias=False) and see if the network can learn to work without it.
         self.fc_layers = nn.ModuleList([
             nn.Linear(a, b) for a, b in zip(layers[:-1], layers[1:])
         ])
 
-        self.lif_layers = nn.ModuleList([   
+        self.lif_layers = nn.ModuleList([
             Neuron(threshold=1000, decay=8, gate=200, refractory_power=2) for _ in layers[1:]
         ])
 
         n_outputs = layers[-1]
-        
-        # Inhibitory connections between output neurons, implemented as a fixed weight matrix that is applied to the previous output and added to the input of the output layer.
-        W_inh = -inhibit_strength * (torch.ones(n_outputs, n_outputs) - torch.eye(n_outputs))
-        self.register_buffer("W_inh", W_inh)
+
+        # Inhibitory connections between output neurons: learnable parameter!
+        W_inh = -50.0 * (torch.ones(n_outputs, n_outputs) - torch.eye(n_outputs))
+        self.W_inh = nn.Parameter(W_inh)
  
         self.output_idx = len(self.lif_layers) - 1
 

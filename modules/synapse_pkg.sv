@@ -1,6 +1,4 @@
 //keep in mind that we can have concentrations of interconnects to not have a spaghetti junction of place and route
-
-
 package synapse_pkg;
     parameter int B_DEPTH = 16; //Bumped up for now (should be 13 for log2(4000), but the arithmetic still executes before clamping so logic error possible)
 
