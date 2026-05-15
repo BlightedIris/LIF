@@ -36,7 +36,7 @@ class Network(nn.Module):
 
             if i == len(self.fc_layers) - 1 and prev_output is not None:
                 # Apply inhibitory connections to the output layer
-                state = state + prev_output @ self.W_inh.T
+                state = NeuronState(v=state.v + prev_output @ self.W_inh.T)
 
             # pass the input currents to the LIF layer, which will apply the LIF dynamics and return the new spikes and the new state of the neurons.
             spikes, new_membrane_potential = lif_layer(input_currents , state)

@@ -19,40 +19,32 @@ import torch.nn as nn
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
 from network import Network
+from neuron import NeuronState
 from utils import latency_encode
 
 # =============================================================================
-# LOSS FUNCTION
+# region LOSS FUNCTION
 # =============================================================================
 
 def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> torch.Tensor:
-    # sum all the spikes per neuron to find out which neurons never spiked at all
-    never_spiked = (spikes.sum(dim=0) == 0)
-
-    # argmax returns the first occurrence of the maximum value (1.0) a.k.a. the first spike time for each neuron
-    first_spike_times = torch.argmax(spikes, dim=0).float()
-
-    # Silent neurons get assigned T (maximum possible latency = worst score)
-    first_spike_times[never_spiked] = float(T)
-
-    # The network should learn to make the correct class fire early.
-    scores = -first_spike_times
-
-    # This compares scores against targets and penalises wrong answers.
+    # Sum spikes over time: more spikes = more confident. Shape: [batch, 10]
+    # This is fully differentiable — gradients flow through the surrogate spike values.
+    scores = spikes.sum(dim=0)
     return nn.functional.cross_entropy(scores, targets)
 
 # =============================================================================
 # region PARAMETER RANGES
 # =============================================================================
 
-MAX_THRESHOLD = 4096
-MIN_THRESHOLD = 2
-MIN_GATE = 1
-MAX_GATE = 4095
+MAX_THRESHOLD = 1
+MIN_THRESHOLD = 0.01
+MIN_GATE = 0
+MAX_GATE = 0.3
 MIN_DECAY = 1
 MAX_DECAY = 64
 MIN_REFRACTORY_POWER = 1
 MAX_REFRACTORY_POWER = 16
+
 
 
 # =============================================================================
@@ -75,7 +67,7 @@ def train(
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
 
     # --- Model ---
-    model = Network(layers=[728, 128, 10], 
+    model = Network(layers=[784, 512, 128, 10], 
                     gate=[MIN_GATE, MAX_GATE], 
                     threshold=[MIN_THRESHOLD, MAX_THRESHOLD], 
                     decay=[MIN_DECAY, MAX_DECAY], 
@@ -98,7 +90,8 @@ def train(
             # Get the initial input spikes for the data
             x_spikes = latency_encode(x, T)
 
-            states = [None] * len(model.lif_layers)
+            layer_sizes = [fc.out_features for fc in model.fc_layers]
+            states = [NeuronState(v=torch.zeros(x.shape[0], n, device=device)) for n in layer_sizes]
             prev_out = None
             output_spikes = []
 
@@ -131,7 +124,7 @@ def train(
             never_spiked = (output_spikes.sum(dim=0) == 0)
             times = torch.argmax(output_spikes, dim=0).float()
             times[never_spiked] = float(T)
-            predicted = torch.argmin(times, dim=1)
+            predicted = torch.argmin(times, dim=1)  # earliest firing = most confident
             correct += (predicted == targets).sum().item()
             total += targets.size(0)
 
