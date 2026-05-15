@@ -1,19 +1,3 @@
-"""
-GUIDE 2: THE TRAINING LOOP
-===========================
-
-The training loop is the engine that adjusts the network's weights.
-Every iteration does the same four things:
-
-  1. FORWARD PASS  — run data through the network, collect output
-  2. LOSS          — measure how wrong the output is
-  3. BACKWARD PASS — compute gradients (how much each weight contributed to the error)
-  4. UPDATE        — nudge weights in the direction that reduces the error
-
-The SNN version adds one thing: a timestep loop inside the forward pass.
-Everything else is identical to a standard PyTorch training loop.
-"""
-
 import torch
 import torch.nn as nn
 from torchvision import datasets, transforms
@@ -22,38 +6,27 @@ from network import Network
 from neuron import NeuronState
 from utils import latency_encode
 
-# =============================================================================
-# region LOSS FUNCTION
-# =============================================================================
-
-def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> torch.Tensor:
-    # Sum spikes over time: more spikes = more confident. Shape: [batch, 10]
-    # This is fully differentiable — gradients flow through the surrogate spike values.
-    scores = spikes.sum(dim=0)
-    return nn.functional.cross_entropy(scores, targets)
-
-# =============================================================================
-# region PARAMETER RANGES
-# =============================================================================
-
 MAX_THRESHOLD = 1
-MIN_THRESHOLD = 0.01
-MIN_GATE = 0
+MIN_THRESHOLD = 0.3
+MIN_GATE = 0.1
 MAX_GATE = 0.3
 MIN_DECAY = 1
 MAX_DECAY = 64
 MIN_REFRACTORY_POWER = 1
 MAX_REFRACTORY_POWER = 16
 
-# =============================================================================
-# region TRAINING LOOP
-# =============================================================================
+LAYERS = [784, 500, 128, 10]
+
+def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> torch.Tensor:
+    t = torch.arange(T, device=spikes.device).float().view(T, 1, 1)
+    scores = (spikes * (T - t)).sum(dim=0)
+    return nn.functional.cross_entropy(scores, targets)
 
 def train(
     n_epochs: int = 10,
-    T: int = 16,
+    T: int = 3,
     batch_size: int = 64,
-    learning_rate: float = 1e-2,
+    learning_rate: float = 1e-3,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
 ):
     # --- Data ---
@@ -65,7 +38,7 @@ def train(
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
 
     # --- Model ---
-    model = Network(layers=[784, 200, 50, 10], 
+    model = Network(layers=LAYERS, 
                     gate=[MIN_GATE, MAX_GATE], 
                     threshold=[MIN_THRESHOLD, MAX_THRESHOLD], 
                     decay=[MIN_DECAY, MAX_DECAY], 
