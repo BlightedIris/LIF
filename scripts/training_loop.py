@@ -15,7 +15,7 @@ MAX_DECAY = 64
 MIN_REFRACTORY_POWER = 2
 MAX_REFRACTORY_POWER = 16
 
-LAYERS = [784, 300, 300, 10]
+LAYERS = [784, 400, 200, 400, 10]
 
 def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> torch.Tensor:
     # Build a mask that is 1 only at the first spike for each neuron.
@@ -42,7 +42,7 @@ def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> tor
 
 def train(
     n_epochs: int = 15,
-    T: int = 15,
+    T: int = 10,
     batch_size: int = 64,
     learning_rate: float = 1e-3,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
