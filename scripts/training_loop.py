@@ -7,13 +7,13 @@ from neuron import NeuronState
 from utils import latency_encode
 
 MAX_THRESHOLD = 1
-MIN_THRESHOLD = 0.3
+MIN_THRESHOLD = 0.5
 MIN_GATE = 0.1
-MAX_GATE = 0.3
-MIN_DECAY = 16
-MAX_DECAY = 64
+MAX_GATE = 0.5
+MIN_DECAY = 8
+MAX_DECAY = 16
 MIN_REFRACTORY_POWER = 2
-MAX_REFRACTORY_POWER = 16
+MAX_REFRACTORY_POWER = 4
 
 LAYERS = [784, 400, 200, 400, 10]
 
@@ -41,7 +41,7 @@ def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> tor
     return nn.functional.cross_entropy(scores, targets)
 
 def train(
-    n_epochs: int = 15,
+    n_epochs: int = 30,
     T: int = 10,
     batch_size: int = 64,
     learning_rate: float = 1e-3,
