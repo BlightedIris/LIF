@@ -3,7 +3,7 @@ import torch.nn as nn
 from neuron import Neuron, NeuronState
 
 class Network(nn.Module):
-    def __init__(self, layers: list[int], gate: list[int], threshold: list[int], decay: list[int], refractory_power: list[int]):
+    def __init__(self, layers: list[int], gate: list[float], threshold: list[float], decay: list[float], refractory_power: list[float]):
         super().__init__()
         
         # Generate the weights and biases for the fully connected layers

@@ -45,8 +45,6 @@ MAX_DECAY = 64
 MIN_REFRACTORY_POWER = 1
 MAX_REFRACTORY_POWER = 16
 
-
-
 # =============================================================================
 # region TRAINING LOOP
 # =============================================================================
@@ -55,7 +53,7 @@ def train(
     n_epochs: int = 10,
     T: int = 16,
     batch_size: int = 64,
-    learning_rate: float = 1e-3,
+    learning_rate: float = 1e-2,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
 ):
     # --- Data ---
@@ -67,7 +65,7 @@ def train(
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
 
     # --- Model ---
-    model = Network(layers=[784, 512, 128, 10], 
+    model = Network(layers=[784, 200, 50, 10], 
                     gate=[MIN_GATE, MAX_GATE], 
                     threshold=[MIN_THRESHOLD, MAX_THRESHOLD], 
                     decay=[MIN_DECAY, MAX_DECAY], 
