@@ -10,21 +10,39 @@ MAX_THRESHOLD = 1
 MIN_THRESHOLD = 0.3
 MIN_GATE = 0.1
 MAX_GATE = 0.3
-MIN_DECAY = 1
+MIN_DECAY = 16
 MAX_DECAY = 64
-MIN_REFRACTORY_POWER = 1
+MIN_REFRACTORY_POWER = 2
 MAX_REFRACTORY_POWER = 16
 
-LAYERS = [784, 500, 128, 10]
+LAYERS = [784, 300, 300, 10]
 
 def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> torch.Tensor:
+    # Build a mask that is 1 only at the first spike for each neuron.
+    # cumsum[t] - spikes[t] = total spikes BEFORE time t.
+    # If that is 0, this is the first (or only) spike. The mask is detached
+    # because the comparison has no meaningful gradient — gradients flow
+    # through spikes directly via the surrogate.
+    cum = spikes.cumsum(dim=0)
+    first_spike_mask = ((cum - spikes) < 0.5).float().detach()  # [T, batch, neurons]
+    first_spikes = spikes * first_spike_mask
+
+    # Timing score: earlier first spike → higher score, range (0, 1].
     t = torch.arange(T, device=spikes.device).float().view(T, 1, 1)
-    scores = (spikes * (T - t)).sum(dim=0)
+    timing_score = (first_spikes * (T - t)).sum(dim=0) # [batch, neurons]
+
+    # Silence penalty: neurons that never fired get -1 (worst possible).
+    # total_activity routes gradients via the surrogate even when no spike occurred,
+    # pushing silent neurons toward threshold. Clamped so multi-firing gives no bonus.
+    total_activity = spikes.sum(dim=0).clamp(max=1)  # [batch, neurons]
+    silence_penalty = total_activity - 1  # 0 if fired, -1 if silent
+
+    scores = timing_score + silence_penalty  # range: [-1 silent, 1/T late spike, 1 early spike]
     return nn.functional.cross_entropy(scores, targets)
 
 def train(
-    n_epochs: int = 10,
-    T: int = 3,
+    n_epochs: int = 15,
+    T: int = 15,
     batch_size: int = 64,
     learning_rate: float = 1e-3,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
