@@ -13,10 +13,10 @@ class Network(nn.Module):
 
         # guarantees that the gate is always below the threshold, otherwise the neuron would never fire.
         neurons = []
-        for g, t, d, r in zip(gate, threshold, decay, refractory_power):
+        for n, g, t, d, r in zip(layers[1:], gate, threshold, decay, refractory_power):
             if g >= t:
                 g = t - 1
-            neurons.append(Neuron(gate=g, threshold=t, decay=d, refractory_power=r))
+            neurons.append(Neuron(n=n, gate=g, threshold=t, decay=d, refractory_power=r))
 
         self.lif_layers = nn.ModuleList(neurons)
 
