@@ -17,7 +17,7 @@ MIN_REFRACTORY_POWER = 2
 MAX_REFRACTORY_POWER = 4
     
 # Network layers
-LAYERS = [784, 400, 200, 400, 10]
+LAYERS = [784, 200, 200, 10]
 
 # Pruning thresholds for weights and biases
 PRUNE_WEIGHT_THRESHOLD = 0.1
@@ -68,7 +68,8 @@ def train(
                     gate=[MIN_GATE, MAX_GATE], 
                     threshold=[MIN_THRESHOLD, MAX_THRESHOLD], 
                     decay=[MIN_DECAY, MAX_DECAY], 
-                    refractory_power=[MIN_REFRACTORY_POWER, MAX_REFRACTORY_POWER]).to(device)
+                    refractory_power=[MIN_REFRACTORY_POWER, MAX_REFRACTORY_POWER],
+                    sparsity=30).to(device)
 
     # --- Optimiser ---
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
@@ -78,7 +79,7 @@ def train(
         total_loss = 0.0
         correct = 0
         total = 0
-
+        
         prune_weight = max(PRUNE_WEIGHT_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
         prune_bias = max(PRUNE_BIAS_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
 
