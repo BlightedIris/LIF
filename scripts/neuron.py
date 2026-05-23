@@ -7,14 +7,14 @@ class NeuronState(NamedTuple):
     v: torch.Tensor
 
 class Neuron(nn.Module):
-    def __init__(self, n: int, threshold: float, decay: float, gate: float, refractory_power: float):
+    def __init__(self, n: int, threshold: torch.Tensor, decay: torch.Tensor, gate: torch.Tensor, refractory_power: torch.Tensor):
         super().__init__()
 
         # Parameters, are exposed to the optimiser!
-        self.threshold = nn.Parameter(torch.full((n,), threshold, dtype=torch.float32))
-        self.decay = nn.Parameter(torch.full((n,), decay, dtype=torch.float32))
-        self.gate = nn.Parameter(torch.full((n,), gate, dtype=torch.float32))
-        self.refractory_power = nn.Parameter(torch.full((n,), refractory_power, dtype=torch.float32))
+        self.threshold = nn.Parameter(threshold)
+        self.decay = nn.Parameter(decay)
+        self.gate = nn.Parameter(gate)
+        self.refractory_power = nn.Parameter(refractory_power)
 
     def forward(self, inp: torch.Tensor, state: NeuronState) -> tuple[torch.Tensor, NeuronState]:
         v_above_gate = state.v > self.gate
