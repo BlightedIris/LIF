@@ -1,4 +1,4 @@
-module weightManager #(
+module weight_manager #(
     parameter int INPUT_C = 10,
     parameter int B_DEPTH = 16,
     parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS = {INPUT_C{B_DEPTH'(1)}}

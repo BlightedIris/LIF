@@ -23,7 +23,7 @@ module neuron
     logic [POTENTIAL_WIDTH:0] base_voltage;
     logic signed [B_DEPTH-1:0] synaptic_current;
 
-    weightManager #(
+    weight_manager #(
         .INPUT_C(INPUT_C),
         .B_DEPTH(B_DEPTH),
         .WEIGHTS(WEIGHTS)

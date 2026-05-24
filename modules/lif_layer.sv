@@ -1,7 +1,8 @@
+import neuron_pkg::neuron_t;
+import neuron_pkg::CONNECTIONS;
+import synapse_pkg::B_DEPTH;
 
-import neuron_pkg::*;
-
-module lifLayer #(
+module lif_layer #(
     parameter int N_NEURONS = 1,
     parameter int PREV_LAYER_OUTPUTS = 1000,
     parameter neuron_t IN_CONNECTION_DATA [0:N_NEURONS-1] = '{ // Example of what will be the structure of what gets compiled
@@ -27,12 +28,12 @@ module lifLayer #(
     output logic sOUTs [0:N_NEURONS-1]
 );
 
-    function automatic logic signed [CONNECTIONS*B_DEPTH-1:0] pack_weights(input neuron_t cfg);
+    function automatic logic signed [CONNECTIONS*B_DEPTH-1:0] pack_weights(input logic signed [CONNECTIONS-1:0][B_DEPTH-1:0] syn_weights);
         integer c;
         begin
             pack_weights = '0;
             for (c = 0; c < CONNECTIONS; c++) begin
-                pack_weights[(c+1)*B_DEPTH-1 -: B_DEPTH] = cfg.synapses[0].weight[c];
+                pack_weights[(c+1)*B_DEPTH-1 -: B_DEPTH] = syn_weights[c];
             end
         end
     endfunction
@@ -40,7 +41,7 @@ module lifLayer #(
     genvar n;
     generate
         for (n = 0; n < N_NEURONS; n++) begin : g_neuron
-            localparam logic signed [CONNECTIONS*B_DEPTH-1:0] NEURON_WEIGHTS = pack_weights(IN_CONNECTION_DATA[n]);
+            localparam logic signed [CONNECTIONS*B_DEPTH-1:0] NEURON_WEIGHTS = pack_weights(IN_CONNECTION_DATA[n].synapses[0].weight[CONNECTIONS-1:0]);
             logic neuron_sINs [0:CONNECTIONS-1];
             integer c;
 
@@ -75,3 +76,4 @@ module lifLayer #(
     endgenerate
 
 endmodule
+

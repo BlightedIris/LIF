@@ -1,8 +1,7 @@
 `ifndef NEURON_PACKAGE_SV
 `define NEURON_PACKAGE_SV
-import synapse_pkg::*;
+import synapse_pkg::synapse_t;
 package neuron_pkg;
-    parameter int B_DEPTH = 16;
     parameter int CONNECTIONS = 10;
 
     typedef struct packed {
@@ -16,4 +15,4 @@ package neuron_pkg;
     
 endpackage
 
-`endif 
+`endif
