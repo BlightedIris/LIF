@@ -1,5 +1,4 @@
 // TODO: If the input is negative we need to make sure we handle a negative representation of the weight and make sure we don't underflow the MEMBRANE_V below 0.
-// TODO: Correct the actual calculation for the current as it is currently split into two variables and only one of them is actually doing somehthing
 module neuron 
     import synapse_pkg::*; //Fully visible import 
 #(
