@@ -1,15 +1,16 @@
+// TODO read into "packed structure" because of data paths.
 `ifndef SYNAPSE_PKG_SV
 `define SYNAPSE_PKG_SV
-
-//keep in mind that we can have concentrations of interconnects to not have a spaghetti junction of place and route
 package synapse_pkg;
-    parameter int B_DEPTH = 16; //Bumped up for now (should be 13 for log2(4000), but the arithmetic still executes before clamping so logic error possible)
+    parameter int B_DEPTH = 16;
+    parameter int N_CONNECTIONS = 100;
 
-    typedef struct packed { //Advice was to use packed struct ultimately - I'd like to know more about why. Better for data paths 
-        logic                       fire;
-        logic signed [B_DEPTH-1:0]  weight; // Can be negative to facilitate inhibition
-    } synapse_t; //_t added convention - improves declaration clarity in neuron.sv
+    localparam int INDEX_W = (N_CONNECTIONS <= 1) ? 1 : $clog2(N_CONNECTIONS);
+
+    typedef struct packed { 
+        logic [N_CONNECTIONS-1:0][INDEX_W-1:0] indxs;
+        logic signed [N_CONNECTIONS-1:0][B_DEPTH-1:0] weight;
+    } synapse_t;
 
 endpackage
-
-`endif // SYNAPSE_PKG_SV
+`endif
