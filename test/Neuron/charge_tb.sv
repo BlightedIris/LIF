@@ -1,8 +1,6 @@
 `timescale 1ps/1ps
 
 module charge_tb;
-    import synapse_pkg::*;
-
     // Parameters
     localparam int DECAY = 8;
     localparam int THRESH = 4000;
@@ -13,7 +11,7 @@ module charge_tb;
 
     // Shared stimulus
     logic CLK, RST;
-    synapse_t sIN;
+    logic sINs [0:0];
 
     // One output per DUT instance
     logic [N_BIASES-1:0] sOUT_all;
@@ -29,7 +27,7 @@ module charge_tb;
             ) dut (
                 .CLK(CLK),
                 .RST(RST),
-                .synapse_in(sIN),
+                .sINs(sINs),
                 .sOUT(sOUT_all[n])
             );
         end
@@ -48,8 +46,8 @@ module charge_tb;
     always @(posedge CLK) begin
         $display("[%0t] sIN=%0b w=%0d v[0/100/200/400/800]=%0d %0d %0d %0d %0d sOUT[0/100/200/400/800]=%0b %0b %0b %0b %0b",
             $time,
-            sIN.fire,
-            sIN.weight,
+            sINs[0],
+            1,
             g_neuron[0].dut.MEMBRANE_V,
             g_neuron[1].dut.MEMBRANE_V,
             g_neuron[2].dut.MEMBRANE_V,
@@ -63,7 +61,7 @@ module charge_tb;
         $display("=== Starting Bias Sweep Test ===");
 
         RST = 1;
-        sIN = '{fire: 1'b0, weight: '0};
+        sINs[0] = 1'b0;
         tick(2);
         RST = 0;
 
@@ -74,18 +72,18 @@ module charge_tb;
         // // Positive pulse train.
         // $display("\n=== Phase 2: Positive pulses ===");
         // repeat (10) begin
-        //     sIN = '{fire: 1'b1, weight: 16'sd500};
+        //     sINs[0] = 1'b1;
         //     tick(1);
-        //     sIN = '{fire: 1'b0, weight: 16'sd0};
+        //     sINs[0] = 1'b0;
         //     tick(2);
         // end
 
         // // Negative pulse train.
         // $display("\n=== Phase 3: Negative pulses ===");
         // repeat (10) begin
-        //     sIN = '{fire: 1'b1, weight: -16'sd300};
+        //     sINs[0] = 1'b1;
         //     tick(1);
-        //     sIN = '{fire: 1'b0, weight: 16'sd0};
+        //     sINs[0] = 1'b0;
         //     tick(2);
         // end
 
