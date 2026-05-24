@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
-from network import Network
+from network import Network, ConnectionTypes
 from neuron import NeuronState
 from utils import latency_encode
 
@@ -18,7 +18,7 @@ MAX_REFRACTORY_POWER = 4
     
 # Network layers
 LAYERS = [784, 200, 200, 10]
-
+SPARSITY = 0.05
 # Pruning thresholds for weights and biases
 PRUNE_WEIGHT_THRESHOLD = 0.1
 PRUNE_BIAS_THRESHOLD = 0.1
@@ -69,11 +69,12 @@ def train(
                     threshold=[MIN_THRESHOLD, MAX_THRESHOLD], 
                     decay=[MIN_DECAY, MAX_DECAY], 
                     refractory_power=[MIN_REFRACTORY_POWER, MAX_REFRACTORY_POWER],
-                    sparsity=30).to(device)
+                    sparsity=SPARSITY, connection_type=ConnectionTypes.sprse_r).to(device)
 
     # --- Optimiser ---
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     optimizer.zero_grad()
+
     # --- Training ---
     for epoch in range(n_epochs):
         total_loss = 0.0
