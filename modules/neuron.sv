@@ -1,17 +1,16 @@
-// TODO: If the input is negative we need to make sure we handle a negative representation of the weight and make sure we don't underflow the MEMBRANE_V below 0.
-import synapse_pkg::*; // Fully visible import
-
 module neuron
 #(
-    // not time. It corresponds to a scaling factor that dictates the curve of the algorythm.
-    parameter int DECAY = 8, // Please use pow2 only! Makes the algo much more efficient!
+    parameter int INPUT_C = 1,
+    parameter int DECAY = 8, // pow2 only! 
     parameter int THRESH = 4000,
-    parameter int REFRACTORY_PERIOD = 2, // Higher is slower recovery
+    parameter int REFRACTORY_PERIOD = 2, // pow2 only!
     parameter int GATE = 2000,
-    parameter int BIAS = 100
+    parameter int BIAS = 100,
+    parameter int B_DEPTH = 16,
+    parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS = {INPUT_C{B_DEPTH'(1)}}
 )(
     input logic CLK, RST,
-    input synapse_t synapse_in,
+    input logic sINs [0:INPUT_C-1],
     output logic sOUT
 );
     // Vars
@@ -22,6 +21,16 @@ module neuron
     logic [POTENTIAL_WIDTH:0] decayed_voltage;
     logic [POTENTIAL_WIDTH:0] refractory_voltage;
     logic [POTENTIAL_WIDTH:0] base_voltage;
+    logic signed [B_DEPTH-1:0] synaptic_current;
+
+    weightManager #(
+        .INPUT_C(INPUT_C),
+        .B_DEPTH(B_DEPTH),
+        .WEIGHTS(WEIGHTS)
+    ) u_weight_manager (
+        .sINs(sINs),
+        .W_Status(synaptic_current)
+    );
 
     assign sOUT = (MEMBRANE_V >= (POTENTIAL_WIDTH+1)'(THRESH));
     assign decayed_voltage = MEMBRANE_V - ((MEMBRANE_V - (POTENTIAL_WIDTH+1)'(GATE)) >> DECAY_SHIFT) + (POTENTIAL_WIDTH+1)'(BIAS);
@@ -29,21 +38,18 @@ module neuron
     assign base_voltage = (MEMBRANE_V < (POTENTIAL_WIDTH+1)'(GATE)) ? refractory_voltage : decayed_voltage;
     
     always_ff @(posedge CLK) begin
-        logic signed [POTENTIAL_WIDTH+1:0] next_voltage;
+        logic signed [B_DEPTH-1:0] next_voltage;
 
         // Decay is supposed to always occurr
         if (RST || sOUT) begin
             MEMBRANE_V <= '0;
         end else begin
-            next_voltage = $signed({1'b0, base_voltage});
-            if (synapse_in.fire) begin
-                next_voltage = next_voltage + $signed(synapse_in.weight);
-            end
+                next_voltage = $signed(B_DEPTH'(base_voltage)) + $signed(synaptic_current);
 
             // Clamp to [0, THRESH] so membrane potential never goes negative or wraps.
             if (next_voltage < 0) begin
                 MEMBRANE_V <= '0;
-            end else if (next_voltage > THRESH) begin
+            end else if (next_voltage > B_DEPTH'(THRESH)) begin
                 MEMBRANE_V <= (POTENTIAL_WIDTH+1)'(THRESH);
             end else begin
                 MEMBRANE_V <= (POTENTIAL_WIDTH+1)'(next_voltage);
