@@ -51,7 +51,6 @@ class MaskedLinear(nn.Module):
 
     def extra_repr(self):
         return f"in_features={self.in_features}, out_features={self.out_features}, bias={self.bias is not None}"
-    
 
 class ConnectionTypes(Enum): 
     fc = 0      # Fully Connected
