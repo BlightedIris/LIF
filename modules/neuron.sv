@@ -17,7 +17,6 @@ module neuron
     // Vars
     localparam DECAY_SHIFT = $clog2(DECAY);
     localparam int POTENTIAL_WIDTH = $clog2(THRESH + 1) + 1;
-    localparam int calc_potential = 0;
 
     // Output
     logic signed [POTENTIAL_WIDTH-1:0] MEMBRANE_V;
@@ -27,17 +26,16 @@ module neuron
     always_ff @(posedge CLK) begin
         // Decay is supposed to always occurr
         if (MEMBRANE_V < GATE) begin
-            calc_potential = MEMBRANE_V + ((GATE - MEMBRANE_V) >> REFRACTORY_PERIOD) + BIAS;
+            MEMBRANE_V <= MEMBRANE_V + ((GATE - MEMBRANE_V) >> REFRACTORY_PERIOD) + BIAS;
         end else begin
-            calc_potential = MEMBRANE_V - ((MEMBRANE_V - GATE) >> DECAY_SHIFT) + BIAS;
+            MEMBRANE_V <= MEMBRANE_V - ((MEMBRANE_V - GATE) >> DECAY_SHIFT) + BIAS;
         end
         
         if (RST || (!synapse_in.fire && sOUT)) begin
             MEMBRANE_V <= '0;
         end else if (synapse_in.fire && !sOUT) begin
-            // Perform math and saturation check in the same step
-            //TODO
-            //Check if MEMBRANE_V truncation to threshold is necessary or problematic
+            // TODO
+            // Perform decay, synapse add and bias add in the same step
 
             //TODO
             //Handle underflow with negative weight causing MEMBRANE_V to drop below 0
