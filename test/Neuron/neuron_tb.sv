@@ -20,7 +20,8 @@ module neuron_tb;
     // DUT instantiation
     neuron #(
         .DECAY(DECAY),
-        .THRESH(THRESH)
+        .THRESH(THRESH),
+        .BIAS(0)
     ) dut (
         .CLK(CLK),
         .RST(RST),
@@ -84,17 +85,14 @@ module neuron_tb;
         sIN = '{fire: 1'b0, weight: B_DEPTH'(WEIGHT)}; tick(50);
 
         // --- Test 6: refractory period --- //TODO 
-        //$display("\n=== Test 6: decay to zero from single spike ===");
-        //sIN = '{fire: 1'b1, weight: (B_DEPTH)'sd500}; tick(1);
-        //sIN = '{fire: 1'b0, weight: (B_DEPTH)'sd500}; tick(50);
+        $display("\n=== Test 6: decay to zero from single spike ===");
+        sIN = '{fire: 1'b1, weight: B_DEPTH'(THRESH)}; tick(1);
+        sIN = '{fire: 1'b0, weight: B_DEPTH'(THRESH)}; tick(50);
 
         // --- Test 7: negative impulse ---
         $display("\n=== Test 7: decay to zero from single spike ===");
         sIN = '{fire: 1'b1, weight: B_DEPTH'(-WEIGHT)}; tick(1);
         sIN = '{fire: 1'b0, weight: B_DEPTH'(-WEIGHT)}; tick(50);
-
-        
-
 
         $display("\n=== Done ===");
         $finish;
