@@ -126,16 +126,18 @@ class Network(nn.Module):
     
     @staticmethod
     def _build_diagonal_mask(input_features, output_features, sparsity):
+        # Absolutely dog shit // DO NOT USE lol
         return torch.tensor([
                 ([0] * i + [1] * floor(sparsity*input_features) + [0] * (input_features - floor(sparsity*input_features) - i))[:input_features] for i, _ in enumerate(range(output_features)) 
             ])
     
     @staticmethod
     def _build_spaced_mask(input_features, output_features, sparsity):
+        # Worse and less useful than the random mask // DO NOT USE unless for experimentation /
         template = (([1] + [0] * floor(1/sparsity)) * floor(input_features*sparsity) + [0] * (input_features - floor(sparsity*input_features)))[:input_features]
         masks = []
-        for i in range(output_features):
-            offset = randint(0,len(template))
+        for _ in range(output_features):
+            offset = randint(0, len(template))
             masks.append(template[offset:] + template[:offset] )
     
         return torch.tensor(masks)
