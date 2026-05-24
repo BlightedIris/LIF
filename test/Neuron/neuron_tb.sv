@@ -41,7 +41,7 @@ module neuron_tb;
     // Monitor
     initial begin
         $monitor("[%0t] sIN=%b sOUT=%b potential=%0d",
-            $time, sIN.fire, sOUT, dut.potential);
+            $time, sIN.fire, sOUT, dut.MEMBRANE_V);
     end
 
     initial begin
