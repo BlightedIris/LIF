@@ -76,4 +76,3 @@ module lif_layer #(
     endgenerate
 
 endmodule
-
