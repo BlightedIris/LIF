@@ -47,7 +47,8 @@ class MaskedLinear(nn.Module):
     def forward(self, input):
         # Enforce sparsity pattern every forward pass
         masked_weight = self.weight * self.mask.to(self.weight.dtype)
-        return F.linear(input, masked_weight, self.bias)
+        masked_bias = self.bias * self.mask.to(self.bias.dtype)
+        return F.linear(input, masked_weight, masked_bias)
 
     def extra_repr(self):
         return f"in_features={self.in_features}, out_features={self.out_features}, bias={self.bias is not None}"
