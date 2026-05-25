@@ -10,65 +10,100 @@ class NeuronParams:
     threshold: float
     refractory_power: float
     gate: float
-    weights: list[float] = field(default_factory=list)
-    bias: float = 0 
+    weights: dict[str, list[float]] = field(
+        default_factory=lambda: {"indexes": [], "weights": []}
+    )
+    inhibitions: dict[str, list[float]] = field(
+        default_factory=lambda: {"indexes": [], "weights": []}
+    )
+    bias: float = 0.0
+
 
 def parse_model_data(model: Network, file: Path):
-    neurons = []
+    neurons: list[NeuronParams] = []
 
-    for layer in model.lif_layers:
-        for x in range(layer.threshold.shape[0]):
-            neuron = NeuronParams(
-                decay=layer.decay[x].item(),
-                gate=layer.gate[x].item(),
-                threshold=layer.threshold[x].item(),
-                refractory_power=layer.refractory_power[x].item()
+    actual_layer_sizes = [layer.threshold.shape[0] for layer in model.lif_layers]
+
+
+    for layer_idx, (lif_layer, fc_layer, inhibition_map) in enumerate(
+        zip(model.lif_layers, model.fc_layers, model.W_inh)
+    ):
+        n_neurons = lif_layer.threshold.shape[0]
+
+        if fc_layer.weight.shape[0] != n_neurons:
+            raise ValueError(
+                f"Layer {layer_idx} mismatch: fc out_features={fc_layer.weight.shape[0]} vs lif neurons={n_neurons}"
+            )
+
+        if inhibition_map.shape != (n_neurons, n_neurons):
+            raise ValueError(
+                f"Layer {layer_idx} inhibition shape mismatch: {tuple(inhibition_map.shape)} vs {(n_neurons, n_neurons)}"
+            )
+
+        mask = getattr(fc_layer, "mask", None)
+
+        for x in range(n_neurons):
+            effective_weights = fc_layer.weight[x].detach()
+            if mask is not None:
+                effective_weights = effective_weights * mask[x]
+
+            nz_idx = torch.nonzero(effective_weights != 0, as_tuple=False).flatten().tolist()
+            weight_values = [effective_weights[idx].item() for idx in nz_idx]
+
+            bias_value = 0.0 if fc_layer.bias is None else fc_layer.bias[x].item()
+            # Mirror masked layer forward: if neuron has no active inputs, bias does not contribute.
+            if mask is not None and len(nz_idx) == 0:
+                bias_value = 0.0
+
+            inhibition_row = inhibition_map[x].detach()
+            inh_idx = torch.nonzero(inhibition_row != 0, as_tuple=False).flatten().tolist()
+            inh_values = [inhibition_row[idx].item() for idx in inh_idx]
+
+            neurons.append(
+                NeuronParams(
+                    decay=lif_layer.decay[x].item(),
+                    gate=lif_layer.gate[x].item(),
+                    threshold=lif_layer.threshold[x].item(),
+                    refractory_power=lif_layer.refractory_power[x].item(),
+                    weights={
+                        "indexes": nz_idx,
+                        "weights": weight_values,
+                    },
+                    inhibitions={
+                        "indexes": inh_idx,
+                        "weights": inh_values,
+                    },
+                    bias=bias_value,
                 )
-            neurons.append(neuron)
+            )
 
-    biases = []
-    weights = []
-    for layer in model.fc_layers:
-        for x in range(layer.weight.shape[0]):
-            weight_data = {
-                "indexes": [],
-                "weights": [],
-            } 
-
-            neuron_weights = layer.weight[x] * layer.mask[x]
-
-            for index in range(neuron_weights.shape[0]):
-                if neuron_weights[index] != 0:
-                    weight_data['indexes'].append(index)
-                    weight_data['weights'].append(neuron_weights[index].item())
-            
-            weights.append(weight_data)
-
-            neuron_bias = (layer.bias[x] * layer.mask[x]).sum(dtype=torch.float32)
-            biases.append(neuron_bias)
-
-    for neuron, weight, bias in zip(neurons, weights, biases):
-        neuron.weights = weight
-        neuron.bias = bias
-
-    with open(file, "w+") as f:
+    with open(Path("data.txt"), "w+") as f:
         offset = 0
-        for c, layer in enumerate(model.lif_layers.shape[0]):
-            f.write(f"// LAYER {c}: len = {layer}\n")
-            
-            for i in range(layer):
-                neuron = neurons[i+offset]
+        for c, layer in enumerate(model.lif_layers):
+            layer_size = layer.threshold.shape[0]
+            f.write(f"// LAYER {c}: len = {layer_size}\n")
+
+            for i in range(layer_size):
+                neuron = neurons[i + offset]
                 f.write(f"{i+offset}: " + "'{\n")
                 f.write(f"    bias: {neuron.bias};\n")
-                f.write(f"    threshold: {neuron.threshold };\n")
-                f.write(f"    gate: {neuron.gate };\n")
-                f.write(f"    decay: {neuron.decay };\n")
-                f.write(f"    fractory_period: {neuron.refractory_power };\n")
+                f.write(f"    threshold: {neuron.threshold};\n")
+                f.write(f"    gate: {neuron.gate};\n")
+                f.write(f"    decay: {neuron.decay};\n")
+                f.write(f"    refractory_period: {neuron.refractory_power};\n")
                 f.write("    synapses: '{\n")
                 f.write(f"        {i}: " + "'{\n")
-                f.write("              indxs:  '{" + f"{str(neuron.weights["indexes"])[1:-1]}" + "}\n")
-                f.write("              weight: '{" + f"{str(neuron.weights["weights"])[1:-1]}" + "}\n")
+                f.write("              indxs:  '{" + f"{str(neuron.weights['indexes'])[1:-1]}" + "}\n")
+                f.write("              weight: '{" + f"{str(neuron.weights['weights'])[1:-1]}" + "}\n")
+                f.write("              }\n")
+                f.write("    inhibitions: '{\n")
+                f.write(f"        {i}: " + "'{\n")
+                f.write("              indxs:  '{" + f"{str(neuron.inhibitions['indexes'])[1:-1]}" + "}\n")
+                f.write("              weight: '{" + f"{str(neuron.inhibitions['weights'])[1:-1]}" + "}\n")
                 f.write("              }\n")
                 f.write("}\n\n")
 
-            offset += layer
+            offset += layer_size
+
+    print(f"Exported neuron parameters: {len(neurons)}")
+    print(f"Layer sizes exported: {actual_layer_sizes}")
