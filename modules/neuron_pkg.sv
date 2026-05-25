@@ -3,6 +3,7 @@
 import synapse_pkg::synapse_t;
 package neuron_pkg;
     parameter int CONNECTIONS = 10;
+    parameter int NEIGHBOURS = 10;
 
     typedef struct packed {
         int bias;
@@ -11,6 +12,7 @@ package neuron_pkg;
         int decay;
         int refractory_period;
         synapse_t [CONNECTIONS-1:0] synapses;
+        synapse_t [NEIGHBOURS-1:0] inhibitions;
     } neuron_t;
     
 endpackage
