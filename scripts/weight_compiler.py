@@ -66,7 +66,7 @@ def parse_model_data(model: Network, file: Path):
                 )
             )
 
-    with open(Path("data.txt"), "w+") as f:
+    with open(file, "w+") as f:
         offset = 0
         for c, layer in enumerate(model.lif_layers):
             layer_size = layer.threshold.shape[0]
