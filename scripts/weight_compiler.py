@@ -24,21 +24,10 @@ def parse_model_data(model: Network, file: Path):
 
     actual_layer_sizes = [layer.threshold.shape[0] for layer in model.lif_layers]
 
-
-    for layer_idx, (lif_layer, fc_layer, inhibition_map) in enumerate(
+    for _, (lif_layer, fc_layer, inhibition_map) in enumerate(
         zip(model.lif_layers, model.fc_layers, model.W_inh)
     ):
         n_neurons = lif_layer.threshold.shape[0]
-
-        if fc_layer.weight.shape[0] != n_neurons:
-            raise ValueError(
-                f"Layer {layer_idx} mismatch: fc out_features={fc_layer.weight.shape[0]} vs lif neurons={n_neurons}"
-            )
-
-        if inhibition_map.shape != (n_neurons, n_neurons):
-            raise ValueError(
-                f"Layer {layer_idx} inhibition shape mismatch: {tuple(inhibition_map.shape)} vs {(n_neurons, n_neurons)}"
-            )
 
         mask = getattr(fc_layer, "mask", None)
 
