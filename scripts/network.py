@@ -6,6 +6,7 @@ from neuron import Neuron, NeuronState
 from enum import Enum
 from math import floor
 from random import randint
+from dataclasses import dataclass
 
 class MaskedLinear(nn.Module):
     """
@@ -45,9 +46,9 @@ class MaskedLinear(nn.Module):
             nn.init.uniform_(self.bias, -bound, bound)
 
     def forward(self, input):
-        # Enforce sparsity pattern every forward pass
-        masked_weight = self.weight * self.mask.to(self.weight.dtype)
-        masked_bias = self.bias * self.mask.to(self.bias.dtype)
+        masked_weight = self.weight * self.mask.to(dtype=self.weight.dtype)
+        # Keep one bias value per output neuron; zero it only if the neuron has no incoming synapses.
+        masked_bias = self.bias * self.mask.any(dim=1).to(dtype=self.bias.dtype)
         return F.linear(input, masked_weight, masked_bias)
 
     def extra_repr(self):
@@ -59,59 +60,67 @@ class ConnectionTypes(Enum):
     sprse_d = 2 # Sparse Diagonal
     sprse_s = 3 # Sparse Spaced
 
+@dataclass
+class Layer:
+    neuron_count: int
+    inhibition: bool
+
 class Network(nn.Module):
-    def __init__(self, layers: list[int], gate: list[float], threshold: list[float], decay: list[float], refractory_power: list[float], 
+    def __init__(self, 
+                 layers: list[Layer],
                  sparsity: float = -1, connection_type: ConnectionTypes = ConnectionTypes.fc ):
         super().__init__()
         
         if sparsity <= 0 or sparsity == 1 or connection_type == ConnectionTypes.fc:
             # Generate the weights and biases for the fully connected layers
             self.fc_layers = nn.ModuleList([
-                nn.Linear(a,b) for a, b in zip(layers[:-1], layers[1:])
+                nn.Linear(a.neuron_count,b.neuron_count) for a, b in zip(layers[:-1], layers[1:])
             ])
         else:
             match connection_type:
                 case ConnectionTypes.sprse_r:
                     masks = [
-                        self._build_random_mask(in_features, out_features, sparsity)
-                        for in_features, out_features in zip(layers[:-1], layers[1:])
+                        self._build_random_mask(in_layer.neuron_count, out_layer.neuron_count, sparsity)
+                        for in_layer, out_layer in zip(layers[:-1], layers[1:])
                     ]
                 case ConnectionTypes.sprse_d:
                     masks = [
-                        self._build_diagonal_mask(in_features, out_features, sparsity)
-                        for in_features, out_features in zip(layers[:-1], layers[1:])
+                        self._build_diagonal_mask(in_layer.neuron_count, out_layer.neuron_count, sparsity)
+                        for in_layer, out_layer in zip(layers[:-1], layers[1:])
                     ]
                 case ConnectionTypes.sprse_s:
                     masks = masks = [
-                        self._build_spaced_mask(in_features, out_features, sparsity)
-                        for in_features, out_features in zip(layers[:-1], layers[1:])
+                        self._build_spaced_mask(in_layer.neuron_count, out_layer.neuron_count, sparsity)
+                        for in_layer, out_layer in zip(layers[:-1], layers[1:])
                     ]
             
-            print(masks)
-            
             self.fc_layers = nn.ModuleList([
-                MaskedLinear(in_features, out_features, mask)
-                for mask, in_features, out_features in zip(masks, layers[:-1], layers[1:])
+                MaskedLinear(in_layer.neuron_count, out_layer.neuron_count, mask)
+                for mask, in_layer, out_layer in zip(masks, layers[:-1], layers[1:])
             ])
 
-            print(self.fc_layers)
-        # guarantees that the gate is always below the threshold, otherwise the neuron would never fire.
         neurons = []
-        for n, g, t, d, r in zip(layers[1:], gate, threshold, decay, refractory_power): 
-            if g >= t:
-                g = t - 1
+        for layer in layers[1:]:
+            n = layer.neuron_count
             neurons.append(Neuron(n=n, 
-                                  gate=torch.full((n,),g,dtype=torch.float32) * torch.rand(n), 
-                                  threshold=torch.full((n,),t,dtype=torch.float32) * torch.rand(n), 
-                                  decay=torch.full((n,),d,dtype=torch.float32) * torch.rand(n), 
-                                  refractory_power=torch.full((n,),r,dtype=torch.float32) * torch.rand(n)
+                                  gate=torch.full((n,), 1, dtype=torch.float32) * torch.rand(n), 
+                                  threshold=torch.full((n,), 1, dtype=torch.float32) * torch.rand(n), 
+                                  decay=torch.full((n,), 1, dtype=torch.float32) * torch.rand(n), 
+                                  refractory_power=torch.full((n,), 1, dtype=torch.float32) * torch.rand(n)
                         )
             )
 
         self.lif_layers = nn.ModuleList(neurons)
 
-        self.W_inh = nn.Parameter(torch.rand(layers[-1], layers[-1]) * (torch.ones(layers[-1], layers[-1]) - torch.eye(layers[-1])))
-
+        self.W_inh = nn.ParameterList(
+                    [nn.Parameter(torch.rand(layer.neuron_count, layer.neuron_count) * (torch.ones(layer.neuron_count, layer.neuron_count) - torch.eye(layer.neuron_count))) if layer.inhibition 
+                    else nn.Parameter(torch.zeros(layer.neuron_count, layer.neuron_count) , requires_grad=False)
+                    for layer in layers[1:]]
+                    )
+        
+        # Lazily initialized from runtime batch/device in forward.
+        self.prev_spikes: list[torch.Tensor | None] = [None for _ in layers[1:]]
+        
     @staticmethod
     def _build_random_mask(in_features: int, out_features: int, sparsity: float) -> torch.Tensor:
         # Build binary mask with exactly k active input connections per output neuron.
@@ -142,22 +151,49 @@ class Network(nn.Module):
     
         return torch.tensor(masks)
     
-    def forward(self, spikes: torch.Tensor, states: list, prev_output: torch.Tensor | None) -> tuple[torch.Tensor, list[NeuronState]]:
+    def forward(self, spikes: torch.Tensor, states: list) -> tuple[torch.Tensor, list[NeuronState]]:
+        if len(states) != len(self.lif_layers):
+            raise ValueError(
+                f"states length ({len(states)}) must match lif_layers length ({len(self.lif_layers)})"
+            )
+
         new_membrane_potentials = []
 
-        for i, (fc_layer, lif_layer, state) in enumerate(zip(self.fc_layers, self.lif_layers, states)):
+        for i, (fc_layer, lif_layer, state, inhb) in enumerate(zip(self.fc_layers, self.lif_layers, states, self.W_inh)):
             # Takes in a spike and returns the actual input to the neuron, which is the weighted sum of the input spikes. This is where the synaptic weights are applied.
             input_currents = fc_layer(spikes)
 
-            if i == len(self.fc_layers) - 1 and prev_output is not None:
-                # Apply inhibitory connections to the output layer
-                state = NeuronState(v=state.v + prev_output @ self.W_inh.T)
+            prev_spikes = self.prev_spikes[i]
+            if (
+                prev_spikes is None
+                or prev_spikes.shape != state.v.shape
+                or prev_spikes.device != state.v.device
+                or prev_spikes.dtype != state.v.dtype
+            ):
+                prev_spikes = torch.zeros_like(state.v)
+                self.prev_spikes[i] = prev_spikes
+
+            # Apply per-layer recurrent inhibition from previous timestep spikes.
+            state = NeuronState(v=state.v + prev_spikes @ inhb.T)
 
             # pass the input currents to the LIF layer, which will apply the LIF dynamics and return the new spikes and the new state of the neurons.
             spikes, new_membrane_potential = lif_layer(input_currents , state)
+            
+            # Keep the recurrence state as a cache of spike values, not a growing autograd graph.
+            self.prev_spikes[i] = spikes.detach()
+            
             new_membrane_potentials.append(new_membrane_potential)
 
         return spikes, new_membrane_potentials
 
+    def clear_spikes(self):
+        for i in range(len(self.prev_spikes)):
+            self.prev_spikes[i] = None
+
 if __name__ == '__main__':
-    net = Network([10, 10, 10, 10, 10], [0,0.3],[0.3, 1], [2,16], [1,4], sparsity=0.4, connection_type=ConnectionTypes.sprse_s)
+    net = Network([
+        Layer(10, False),
+        Layer(10, False),
+        Layer(10, True),
+        Layer(10, True)
+        ], sparsity=0.4, connection_type=ConnectionTypes.sprse_s)
