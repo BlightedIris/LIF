@@ -3,24 +3,9 @@ import neuron_pkg::CONNECTIONS;
 import synapse_pkg::B_DEPTH;
 
 module lif_layer #(
-    parameter int N_NEURONS = 1,
-    parameter int PREV_LAYER_OUTPUTS = 1000,
-    parameter neuron_t IN_CONNECTION_DATA [0:N_NEURONS-1] = '{ // Example of what will be the structure of what gets compiled
-        '{
-            bias: 100,
-            threshold: 4000,
-            gate: 2000,
-            decay: 8,
-            refractory_period: 2,
-            synapses: '{
-                default: '{indxs: {100{7'd0}}, weight: {100{16'sd0}}},
-                0: '{
-                    indxs: '{default: 7'd0, 0: 7'd3},
-                    weight: '{default: 16'sd0, 0: 16'sd1}
-                }
-            }
-        }
-    }
+    parameter int N_NEURONS,
+    parameter int PREV_LAYER_OUTPUTS,
+    parameter neuron_t IN_CONNECTION_DATA [0:N_NEURONS-1]
 ) (
     input logic CLK,
     input logic RST,
