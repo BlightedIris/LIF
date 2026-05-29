@@ -6,3 +6,4 @@ work
 *.log
 *.pyc
 data/
+modules/generated/**
