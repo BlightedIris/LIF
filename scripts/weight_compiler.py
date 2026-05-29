@@ -138,7 +138,7 @@ def parse_model_data(model: Network, file: Path):
         f.write("    output result [9:0]\n")
         f.write(");\n")
         for i, file in enumerate(layers_dir.iterdir(),1):
-            f.write(f"localparam layer_{i}_sOUTs;\n")
+            f.write(f"localparam int layer_{i}_sOUTs ;\n")
             f.write(Path(file.name).stem + f" layer_{i} (\n")
             f.write("    .RST(RST),\n") 
             f.write("    .CLK(CLK),\n") 
