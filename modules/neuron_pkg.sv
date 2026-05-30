@@ -11,8 +11,8 @@ package neuron_pkg;
         int gate; 
         int decay;
         int refractory_period;
-        synapse_t [CONNECTIONS-1:0] synapses;
-        synapse_t [NEIGHBOURS-1:0] inhibitions;
+        synapse_pkg::synapse_t [CONNECTIONS-1:0] synapses;
+        synapse_pkg::synapse_t [NEIGHBOURS-1:0] inhibitions;
     } neuron_t;
     
 endpackage
