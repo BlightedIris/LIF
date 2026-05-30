@@ -27,21 +27,19 @@ def use_module_template(template: Path, parameters: dict):
             match = re.search(r"(\w*)[,)]{0,2}$", line)
             print(match)
 
-def parse_model_data(model: Network, file: Path):
-    neurons: list[NeuronParams] = []
-    layers_dir = file.parent / Path(file.stem) / Path("layers")
-    layers_dir.mkdir(exist_ok=True, parents=True)
-    root = file.parent / Path(file.stem)
-    actual_layer_sizes = [layer.threshold.shape[0] for layer in model.lif_layers]
+def generate_layer_files(file: Path, model: Network):
     offset = 0
+    neurons = []
+    layers_dir = file.parent / Path("layers")
+
     for j, (lif_layer, fc_layer, inhibition_map) in enumerate(
         zip(model.lif_layers, model.fc_layers, model.W_inh)
     ):
-        n_neurons = lif_layer.threshold.shape[0]
+        layer_size = lif_layer.threshold.shape[0]
 
         mask = getattr(fc_layer, "mask", None)
 
-        for x in range(n_neurons):
+        for x in range(layer_size):
             effective_weights = fc_layer.weight[x].detach()
             if mask is not None:
                 effective_weights = effective_weights * mask[x]
@@ -75,41 +73,45 @@ def parse_model_data(model: Network, file: Path):
                     bias=bias_value,
                 )
             )
-        file_path = layers_dir  / Path(file.stem+"_layer_"+str(j)+".sv")
-        # TODO: this should be turned into a generic function that uses a template
-        # We should create methods to extract the parameters and auto populate them
-        # onto the generated code file and do the same thing with the io
-        # and the instantiation of the device the file is wrapping
+        if j != len(model.lif_layers) -1:  
+            file_path = layers_dir  / Path(file.stem + "_layer_"+str(j)+".sv")
+        else:
+            file_path = layers_dir  / Path(file.stem + "_output_layer.sv")
+
         with open(file_path, "w+") as f:
-            layer_size = lif_layer.threshold.shape[0]
             f.write(f"// LAYER {j}: len = {layer_size}\n")
             f.write("import neuron_pkg::neuron_t;\n")
             f.write(f"module {file_path.stem} #(\n")
 
-            f.write(f"    parameter int N_NEURONS = {n_neurons},\n")
+            f.write(f"    parameter int N_NEURONS = {layer_size},\n")
             f.write(f"    parameter int PREV_LAYER_OUTPUTS = {model.fc_layers[j].in_features},\n")
             f.write("    parameter neuron_t IN_CONNECTION_DATA [0:N_NEURONS-1]= '{\n")
             
             for i in range(layer_size):
                 neuron = neurons[i+offset]
-                f.write(f"    {i}: " + "'{\n")
+                f.write(f"     {i}: " + "'{\n")
                 f.write(f"         bias: {neuron.bias},\n")
                 f.write(f"         threshold: {neuron.threshold},\n")
                 f.write(f"         gate: {neuron.gate},\n")
                 f.write(f"         decay: {neuron.decay},\n")
                 f.write(f"         refractory_period: {neuron.refractory_power},\n")
                 f.write("         synapses: '{\n")
-                f.write("              indxs:  '{" + f"{str(neuron.weights['indexes'])[1:-1]}" + "},\n")
-                f.write("              weight: '{" + f"{str(neuron.weights['weights'])[1:-1]}" + "}\n")
+                f.write("              indxs:  '{" + f"{str(neuron.weights['indexes'])[1:-1] if str(neuron.weights['indexes'])[1:-1] else "default: '0"}" + "},\n")
+                f.write("              weight: '{" + f"{str(neuron.weights['weights'])[1:-1] if str(neuron.weights['weights'])[1:-1] else "default: '0"}" + "}\n")
                 f.write("              },\n")
-                f.write("         inhibitions: '{\n")
-                f.write("              indxs:  '{" + f"{str(neuron.inhibitions['indexes'])[1:-1]}" + "},\n")
-                f.write("              weight: '{" + f"{str(neuron.inhibitions['weights'])[1:-1]}" + "}\n")
-                f.write("              }\n")
-                f.write("    },\n\n")
-
+                if neuron.inhibitions["indexes"] or neuron.inhibitions["weights"]:
+                    f.write("         inhibitions: '{\n")
+                    f.write("              indxs:  '{" + f"{str(neuron.inhibitions['indexes'])[1:-1] if str(neuron.inhibitions['indexes'])[1:-1] else "default: '0"}" + "},\n")
+                    f.write("              weight: '{" + f"{str(neuron.inhibitions['weights'])[1:-1] if str(neuron.inhibitions['weights'])[1:-1] else "default: '0"}" + "}\n")
+                    f.write("              }\n")
+                else:
+                    f.write("         inhibitions: '{default: '0}\n")
+                if i != layer_size -1:
+                    f.write("    },\n\n")
+                else:
+                    f.write("    }\n\n")
             f.write("    }\n")
-            f.write(f") (\n")
+            f.write(") (\n")
             f.write("    input logic CLK,\n")
             f.write("    input logic RST,\n")
             f.write("    input logic sINs [0:PREV_LAYER_OUTPUTS-1],\n")
@@ -122,23 +124,24 @@ def parse_model_data(model: Network, file: Path):
                 )
             f.write("endmodule")
         offset += layer_size
-    print(f"Exported neuron parameters: {len(neurons)}")
-    print(f"Layer sizes exported: {actual_layer_sizes}")
 
+def generate_network_file(file: Path, model: Network):
+    layers_dir = file.parent / Path("layers")
 
-    with open(root/Path(file.name), "w+" ,encoding="utf-8") as f:
-        for file in layers_dir.iterdir():
-            f.write(f"import {file.stem}::{file.stem};\n")
-        
+    output_count = model.lif_layers[-1].threshold.shape[0]
+    
+    with open(file, "w+" ,encoding="utf-8") as f:
         f.write(f"module {Path(f.name).stem}\n")
         f.write("#(\n")
         f.write("    // parameter int = 0 ")
         f.write("\n) (\n")
         f.write("    input logic CLK, RST,\n")
-        f.write("    output result [9:0]\n")
+        f.write(f"    output logic [{output_count-1}:0] result\n")
         f.write(");\n")
+        f.write("\n")
+
         for i, file in enumerate(layers_dir.iterdir(),1):
-            f.write(f"localparam int layer_{i}_sOUTs ;\n")
+            f.write(f"localparam int layer_{i}_sOUTs = 0;\n")
             f.write(Path(file.name).stem + f" layer_{i} (\n")
             f.write("    .RST(RST),\n") 
             f.write("    .CLK(CLK),\n") 
@@ -148,3 +151,17 @@ def parse_model_data(model: Network, file: Path):
 
         f.write(f"assign result = layer_{i}_sOUTs;\n")
         f.write("endmodule")
+
+def parse_model_data(model: Network, file: Path):
+    neurons: list[NeuronParams] = []
+    layers_dir = file.parent / Path(file.stem) / Path("layers")
+    layers_dir.mkdir(exist_ok=True, parents=True)
+    root = file.parent / Path(file.stem)
+    actual_layer_sizes = [layer.threshold.shape[0] for layer in model.lif_layers]
+    
+    generate_layer_files(root/file.name, model=model)
+
+    print(f"Exported neuron parameters: {len(neurons)}")
+    print(f"Layer sizes exported: {actual_layer_sizes}")
+
+    generate_network_file(root/file.name, model=model)
