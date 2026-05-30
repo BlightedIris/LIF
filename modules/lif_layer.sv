@@ -1,5 +1,5 @@
 import neuron_pkg::neuron_t;
-import neuron_pkg::CONNECTIONS;
+import synapse_pkg::MAX_CONNECTIONS;
 import synapse_pkg::B_DEPTH;
 
 module lif_layer #(
@@ -7,17 +7,19 @@ module lif_layer #(
     parameter int PREV_LAYER_OUTPUTS,
     parameter neuron_t IN_CONNECTION_DATA [0:N_NEURONS-1]
 ) (
-    input logic CLK,
-    input logic RST,
+    input logic CLK, 
+    input logic [B_DEPTH-1] RST,
     input logic sINs [0:PREV_LAYER_OUTPUTS-1],
     output logic sOUTs [0:N_NEURONS-1]
 );
 
-    function automatic logic signed [CONNECTIONS*B_DEPTH-1:0] pack_weights(input logic signed [CONNECTIONS-1:0][B_DEPTH-1:0] syn_weights);
+    function automatic logic signed [MAX_CONNECTIONS*B_DEPTH-1:0] pack_weights(
+        input logic signed [MAX_CONNECTIONS-1:0][B_DEPTH-1:0] syn_weights
+    );
         integer c;
         begin
             pack_weights = '0;
-            for (c = 0; c < CONNECTIONS; c++) begin
+            for (c = 0; c < MAX_CONNECTIONS; c++) begin
                 pack_weights[(c+1)*B_DEPTH-1 -: B_DEPTH] = syn_weights[c];
             end
         end
@@ -26,24 +28,22 @@ module lif_layer #(
     genvar n;
     generate
         for (n = 0; n < N_NEURONS; n++) begin : g_neuron
-            localparam logic signed [CONNECTIONS*B_DEPTH-1:0] NEURON_WEIGHTS = pack_weights(IN_CONNECTION_DATA[n].synapses[0].weight[CONNECTIONS-1:0]);
-            logic neuron_sINs [0:CONNECTIONS-1];
+            localparam int N_CONN = IN_CONNECTION_DATA[n].count;
+            localparam logic signed [MAX_CONNECTIONS*B_DEPTH-1:0] ALL_WEIGHTS = pack_weights(IN_CONNECTION_DATA[n].synapses.weight);
+            localparam logic signed [N_CONN*B_DEPTH-1:0] NEURON_WEIGHTS = ALL_WEIGHTS[N_CONN*B_DEPTH-1:0];
+            logic neuron_sINs [0:N_CONN-1];
             integer c;
 
             always_comb begin
-                for (c = 0; c < CONNECTIONS; c++) begin
+                for (c = 0; c < N_CONN; c++) begin
                     int src_idx;
-                    src_idx = int'(IN_CONNECTION_DATA[n].synapses[0].indxs[c]);
-                    if (src_idx < PREV_LAYER_OUTPUTS) begin
-                        neuron_sINs[c] = sINs[src_idx];
-                    end else begin
-                        neuron_sINs[c] = 1'b0;
-                    end
+                    src_idx = int'(IN_CONNECTION_DATA[n].synapses.indxs[c]);
+                    neuron_sINs[c] = sINs[src_idx];
                 end
             end
 
             neuron #(
-                .INPUT_C(CONNECTIONS),
+                .INPUT_C(N_CONN),
                 .DECAY(IN_CONNECTION_DATA[n].decay),
                 .THRESH(IN_CONNECTION_DATA[n].threshold),
                 .REFRACTORY_PERIOD(IN_CONNECTION_DATA[n].refractory_period),
