@@ -1,7 +1,7 @@
 from pathlib import Path
 from scripts.network import Network
-from classes.template_params import TemplateParams
-from utils import get_layer_neurons, get_neuron_data
+from .classes.template_params import TemplateParams
+from .utils import get_layer_neurons, get_neuron_data
 
 def generate_input_layer_file(layers_dir: Path, model: Network, parameters: TemplateParams):
     parameters.params = {"N_NEURONS" : model.fc_layers[0].in_features, "INPUT_RANGE" : 255}

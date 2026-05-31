@@ -1,8 +1,8 @@
 from scripts.network import Network, MaskedLinear
 from scripts.neuron import Neuron
 from pathlib import Path
-from classes.template_params import TemplateParams
-from layers import generate_input_layer_file, generate_layer_files, generate_output_layer_file
+from .classes.template_params import TemplateParams
+from .layers import generate_input_layer_file, generate_layer_files, generate_output_layer_file
 from typing import Union, cast
 import torch.nn as nn
 from math import log2

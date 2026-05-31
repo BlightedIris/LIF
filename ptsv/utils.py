@@ -1,4 +1,4 @@
-from classes.neuron_params import NeuronParams
+from .classes.neuron_params import NeuronParams
 from scripts.network import Network, MaskedLinear
 from scripts.neuron import Neuron
 from typing import Union, cast
