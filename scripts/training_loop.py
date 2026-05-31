@@ -5,6 +5,7 @@ from torch.utils.data import DataLoader
 from network import Network, ConnectionTypes
 from neuron import NeuronState
 from utils import latency_encode
+from pathlib import Path
 
 # Parameter ranges for the model. The training loop will randomly sample from these ranges for each layer.
 MAX_THRESHOLD = 1
@@ -198,3 +199,4 @@ if __name__ == "__main__":
     model = train()
     torch.save(model.state_dict(), "mnist_snn.pth")
     test(model)
+    weights = torch.load(Path("mnist_snn.pth"))
