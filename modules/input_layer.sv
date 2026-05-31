@@ -5,8 +5,8 @@ module input_layer #(
     parameter int INPUT_RANGE
 ) (
     input logic CLK, RST,
-    input logic [INPUT_RANGE-1:0] DATA_IN [0:N_NEURONS-1],
-    output logic sOUTs [0:N_NEURONS-1]
+    input logic [N_NEURONS-1:0][INPUT_RANGE-1:0] DATA_IN,
+    output logic [N_NEURONS-1:0] sOUTs
 );
     genvar n;
     generate

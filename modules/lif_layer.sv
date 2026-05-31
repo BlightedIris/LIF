@@ -8,9 +8,9 @@ module lif_layer #(
     parameter neuron_t IN_CONNECTION_DATA [0:N_NEURONS-1]
 ) (
     input logic CLK, 
-    input logic [B_DEPTH-1] RST,
-    input logic sINs [0:PREV_LAYER_OUTPUTS-1],
-    output logic sOUTs [0:N_NEURONS-1]
+    input logic RST,
+    input logic [PREV_LAYER_OUTPUTS-1:0] sINs,
+    output logic [N_NEURONS-1:0] sOUTs
 );
 
     function automatic logic signed [MAX_CONNECTIONS*B_DEPTH-1:0] pack_weights(
@@ -28,10 +28,10 @@ module lif_layer #(
     genvar n;
     generate
         for (n = 0; n < N_NEURONS; n++) begin : g_neuron
-            localparam int N_CONN = IN_CONNECTION_DATA[n].count;
+            localparam int N_CONN = IN_CONNECTION_DATA[n].weight_count;
             localparam logic signed [MAX_CONNECTIONS*B_DEPTH-1:0] ALL_WEIGHTS = pack_weights(IN_CONNECTION_DATA[n].synapses.weight);
             localparam logic signed [N_CONN*B_DEPTH-1:0] NEURON_WEIGHTS = ALL_WEIGHTS[N_CONN*B_DEPTH-1:0];
-            logic neuron_sINs [0:N_CONN-1];
+            logic [N_CONN-1:0] neuron_sINs;
             integer c;
 
             always_comb begin

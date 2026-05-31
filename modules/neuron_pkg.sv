@@ -3,7 +3,8 @@
 
 package neuron_pkg;
     typedef struct packed {
-        int count;
+        int weight_count;
+        int inhibition_count;
         int bias;
         int threshold;
         int gate; 

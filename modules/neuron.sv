@@ -10,7 +10,7 @@ module neuron
     parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS = {INPUT_C{B_DEPTH'(1)}}
 )(
     input logic CLK, RST,
-    input logic sINs [0:INPUT_C-1],
+    input logic [INPUT_C-1:0] sINs,
     output logic sOUT
 );
     // Vars

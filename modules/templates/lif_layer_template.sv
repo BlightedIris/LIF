@@ -6,8 +6,8 @@ module lif_layer_template #(
 ) (
     input logic CLK,
     input logic RST,
-    input logic sINs [0:PREV_LAYER_OUTPUTS-1],
-    output logic sOUTs [0:N_NEURONS-1]
+    input logic [PREV_LAYER_OUTPUTS-1:0] sINs,
+    output logic [N_NEURONS-1:0] sOUTs
 );
     lif_layer #(
         .N_NEURONS(N_NEURONS),
