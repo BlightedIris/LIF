@@ -9,3 +9,4 @@ data/
 modules/generated/**
 modules/*/cpp/*
 modules/*/bin/*
+modules/*/bin/*
