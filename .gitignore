@@ -7,3 +7,5 @@ work
 *.pyc
 data/
 modules/generated/**
+modules/*/cpp/*
+modules/*/bin/*
