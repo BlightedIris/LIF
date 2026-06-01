@@ -94,12 +94,6 @@ if __name__ == '__main__':
         help="Run specified task."
     )
 
-    argparse.add_argument(
-        "-t", "--task",
-        nargs="+",
-        help="Run specified task."
-    )
-
     args = argparse.parse_args()
 
     logger.debug(args.__dict__)
