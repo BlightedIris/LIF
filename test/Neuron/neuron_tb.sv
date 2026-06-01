@@ -5,25 +5,24 @@
 module neuron_tb;
 
     // Parameters
-    localparam int B_DEPTH = 12;
     localparam int DECAY   = 8;
-    localparam int WEIGHT    = 500;
-    localparam int THRESH  = 2000;
+    localparam int THRESH  = 4000;
     localparam int CLK_PERIOD = 10;
+    localparam int B_DEPTH = 16;
 
     // DUT signals
-    logic CLK, RST, sIN, sOUT;
+    logic CLK, RST, sOUT;
+    logic sINs [0:0];
 
     // DUT instantiation
     neuron #(
-        .B_DEPTH(B_DEPTH),
         .DECAY(DECAY),
-        .WEIGHT(WEIGHT),
-        .THRESH(THRESH)
+        .THRESH(THRESH),
+        .BIAS(0)
     ) dut (
         .CLK(CLK),
         .RST(RST),
-        .sIN(sIN),
+        .sINs(sINs),
         .sOUT(sOUT)
     );
 
@@ -40,47 +39,52 @@ module neuron_tb;
     // Monitor
     initial begin
         $monitor("[%0t] sIN=%b sOUT=%b potential=%0d",
-            $time, sIN, sOUT, dut.potential);
+            $time, sINs[0], sOUT, dut.MEMBRANE_V);
     end
 
     initial begin
         // Init
-        RST = 1; sIN = 0;
+        RST = 1; sINs[0] = 1'b0;
         tick(2);
         RST = 0;
 
         // --- Test 1: single spike, watch decay ---
         $display("\n=== Test 1: single spike, observe decay ===");
-        sIN = 1; tick(1);
-        sIN = 0; tick(20);
+        sINs[0] = 1'b1; tick(1);
+        sINs[0] = 1'b0; tick(20);
 
         // --- Test 2: repeated spikes, reach threshold ---
         $display("\n=== Test 2: repeated spikes until fire ===");
         repeat(10) begin
-            sIN = 1; tick(1);
-            sIN = 0; tick(2);
+            sINs[0] = 1'b1; tick(1);
+            sINs[0] = 1'b0; tick(2);
         end
         tick(5); // let it decay after potential fire
 
         // --- Test 3: hold sIN high, should fire quickly ---
         $display("\n=== Test 3: sustained input ===");
-        sIN = 1;
+        sINs[0] = 1'b1;
         tick(20);
-        sIN = 0;
+        sINs[0] = 1'b0;
         tick(10);
 
         // --- Test 4: RST mid-accumulation ---
         $display("\n=== Test 4: RST during accumulation ===");
-        sIN = 1; tick(3);
-        sIN = 0; tick(1);
+        sINs[0] = 1'b1; tick(3);
+        sINs[0] = 1'b0; tick(1);
         RST = 1; tick(2);
         RST = 0;
         tick(5);
 
         // --- Test 5: decay to zero ---
         $display("\n=== Test 5: decay to zero from single spike ===");
-        sIN = 1; tick(1);
-        sIN = 0; tick(50);
+        sINs[0] = 1'b1; tick(1);
+        sINs[0] = 1'b0; tick(50);
+
+        // --- Test 6: refractory period --- //TODO 
+        $display("\n=== Test 6: refractory period ===");
+        sINs[0] = 1'b1; tick(1);
+        sINs[0] = 1'b0; tick(50);
 
         $display("\n=== Done ===");
         $finish;

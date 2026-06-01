@@ -4,3 +4,6 @@ work
 .venv
 .*
 *.log
+*.pyc
+data/
+modules/generated/**

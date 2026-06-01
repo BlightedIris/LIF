@@ -1,0 +1,9 @@
+title: Main CI Pipeline
+description: Does the complete flow from linting to synthesis
+steps:
+  lint:
+  fix:
+  format:
+  compile:
+  test:
+  synthesise:
