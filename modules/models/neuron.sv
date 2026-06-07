@@ -1,13 +1,15 @@
+import neuron_pkg::neuron_t;
+
 module neuron
 #(
-    parameter int INPUT_C = 1,
-    parameter int DECAY = 8, // pow2 only! 
-    parameter int THRESH = 4000,
-    parameter int REFRACTORY_PERIOD = 2, // pow2 only!
-    parameter int GATE = 2000,
-    parameter int BIAS = 100,
-    parameter int B_DEPTH = 16,
-    parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS = {INPUT_C{B_DEPTH'(1)}}
+    parameter int INPUT_C,
+    parameter int DECAY,
+    parameter int THRESH,
+    parameter int REFRACTORY_PERIOD,
+    parameter int GATE,
+    parameter int BIAS,
+    parameter int B_DEPTH,
+    parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS
 )(
     input logic clk, rst,
     input logic [INPUT_C-1:0] sINs,

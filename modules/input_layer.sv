@@ -2,7 +2,7 @@ import synapse_pkg::B_DEPTH;
 
 module input_layer #(
     parameter int N_NEURONS,
-    parameter int INPUT_RANGE
+    parameter int INPUT_VALUE_RANGE
 ) (
     input logic CLK, RST,
     input logic [N_NEURONS-1:0][INPUT_RANGE-1:0] DATA_IN,
@@ -10,7 +10,7 @@ module input_layer #(
 );
     genvar n;
     generate
-        for (n=0; n < N_NEURONS; n++) begin
+        for (n=0; n < N_NEURONS; n++) begin: gen_in
             input_neuron #(
                 .INPUT_VALUE_RANGE(INPUT_RANGE),
                 .B_DEPTH(B_DEPTH)
