@@ -1,6 +1,6 @@
 module lif_input_layer_template #(
     parameter int N_NEURONS,
-    parameter int INPUT_RANGE
+    parameter int INPUT_VALUE_RANGE
 ) (
     input logic CLK, 
     input logic RST,
@@ -8,14 +8,6 @@ module lif_input_layer_template #(
     output logic [N_NEURONS-1:0] sOUTs
 );
 
-    input_layer #(
-        .N_NEURONS(N_NEURONS),
-        .INPUT_RANGE(INPUT_RANGE)
-    ) layer (
-        .CLK(CLK),
-        .RST(RST),
-        .DATA_IN(DATA_IN),
-        .sOUTs(sOUTs)
-    );
+    // PTSV: models/input_neuron.sv
 
 endmodule

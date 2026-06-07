@@ -3,10 +3,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 import math
 from neuron import Neuron, NeuronState
-from enum import Enum
 from math import floor
 from random import randint
-from dataclasses import dataclass
+from classes import ConnectionTypes
+import sys
+sys.path.insert(0, "..")
+from ptsv import Layer, Props
 
 class MaskedLinear(nn.Module):
     """
@@ -54,23 +56,22 @@ class MaskedLinear(nn.Module):
     def extra_repr(self):
         return f"in_features={self.in_features}, out_features={self.out_features}, bias={self.bias is not None}"
 
-class ConnectionTypes(Enum): 
-    fc = 0      # Fully Connected
-    sprse_r = 1 # Sparse Random
-    sprse_d = 2 # Sparse Diagonal
-    sprse_s = 3 # Sparse Spaced
-
-@dataclass
-class Layer:
-    neuron_count: int
-    inhibition: bool
 
 class Network(nn.Module):
     def __init__(self, 
                  layers: list[Layer],
-                 sparsity: float = -1, connection_type: ConnectionTypes = ConnectionTypes.fc ):
+                 sparsity: float = -1, connection_type: ConnectionTypes | int = ConnectionTypes.fc ):
         super().__init__()
+
+        if isinstance(connection_type, int):
+            connection_type = ConnectionTypes(connection_type)
         
+        self.init_props = Props(**{
+            "layers": layers,
+            "sparsity": sparsity,
+            "connection_type": connection_type.value
+        })
+
         if sparsity <= 0 or sparsity == 1 or connection_type == ConnectionTypes.fc:
             # Generate the weights and biases for the fully connected layers
             self.fc_layers = nn.ModuleList([

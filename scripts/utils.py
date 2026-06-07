@@ -11,3 +11,9 @@ def latency_encode(stimulus_intensity: torch.Tensor, time_steps: int) -> torch.T
     t_indices = torch.arange(time_steps, device=stimulus_intensity.device).view(time_steps, 1, 1)
     spikes = (spike_times.unsqueeze(0) == t_indices).float()
     return spikes
+
+def save_network_weights(network, export_dir, weights_only=True):
+    if weights_only:
+        torch.save(network.state_dict(), export_dir)
+    else:
+        torch.save(network, export_dir)

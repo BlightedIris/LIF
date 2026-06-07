@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from ..exceptions import NoTemplateFile
 import re
 
 @dataclass
@@ -16,7 +15,7 @@ class TemplateParams:
     def render_template(self, path: Path):
         in_param_section = False
         if not self.template_file:
-            raise NoTemplateFile
+            raise FileNotFoundError()
         lines = self.template_file.open().read().splitlines()
         module_title_changed = False
         with open(path, "w+") as f:

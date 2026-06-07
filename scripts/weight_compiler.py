@@ -3,7 +3,8 @@ from pathlib import Path
 import torch
 from network import Network
 import re
-from math import log2, ceil
+from math import log2
+
 @dataclass
 class NeuronParams:
     decay: float

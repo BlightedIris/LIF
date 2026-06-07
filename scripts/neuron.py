@@ -2,14 +2,18 @@ import torch
 import torch.nn as nn
 from typing import NamedTuple
 from norse.torch.functional.threshold import threshold
+from pathlib import Path
 
 class NeuronState(NamedTuple):
     v: torch.Tensor
 
 class Neuron(nn.Module):
+    def __loc__(self):
+        return Path(__file__)
+
     def __init__(self, n: int, threshold: torch.Tensor, decay: torch.Tensor, gate: torch.Tensor, refractory_power: torch.Tensor):
         super().__init__()
-
+        
         # Parameters, are exposed to the optimiser!
         self.threshold = nn.Parameter(threshold)
         self.decay = nn.Parameter(decay)
