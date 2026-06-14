@@ -1,10 +1,10 @@
 module weight_manager #(
     parameter int INPUT_C,
-    parameter int B_DEPTH,
-    parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS
+    parameter int B_DEPTH
 ) (
-    input logic sINs [0:INPUT_C-1],
-    output logic signed [B_DEPTH-1:0] W_Status
+    input logic signed [B_DEPTH-1:0] WEIGHTS [0:INPUT_C-1],
+    input logic [INPUT_C-1:0]sINs,
+    output logic signed [B_DEPTH-1:0] W_SUM
 );
     integer n;
     logic signed [B_DEPTH-1:0] sum_acc;
@@ -13,11 +13,11 @@ module weight_manager #(
         sum_acc = '0;
         for (n = 0; n < INPUT_C; n++) begin
             if (sINs[n]) begin
-                sum_acc = sum_acc + $signed(WEIGHTS[(n+1)*B_DEPTH-1 -: B_DEPTH]);
+                sum_acc = sum_acc + WEIGHTS[n];
             end
         end
     end
 
-    assign W_Status = sum_acc;
+    assign W_SUM = sum_acc;
 
 endmodule

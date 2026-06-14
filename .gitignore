@@ -15,3 +15,6 @@ output_files/**
 *.qsf
 *.qws
 *.bak
+**/generated/**
+incremental_db/**
+*.pth

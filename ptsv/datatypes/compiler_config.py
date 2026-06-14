@@ -6,11 +6,12 @@ import typing
 
 logger = getLogger(__name__)
 
+
 @dataclass
 class CompilerConfig:
-    export_dir   : Path | str = None
-    config_yaml  : Path | str = None
-    network_name : str        = str()
+    export_dir: Path | str = None
+    config_yaml: Path | str = None
+    network_name: str = str()
     modules_folder: Path | str = None
 
     def __post_init__(self):
@@ -25,13 +26,17 @@ class CompilerConfig:
                     bad_args.append(property)
             if bad_args:
                 logger.error(f"Bad args: {bad_args}")
-        
-            raise TypeError(f"CompilerConfig.__init__() missing {len(bad_args)} required positional arguments: " + ", ".join(bad_args))
 
-        
+            raise TypeError(
+                f"CompilerConfig.__init__() missing {len(bad_args)} required positional arguments: "
+                + ", ".join(bad_args)
+            )
+
     def configure_from_yaml(self):
         if not self.config_yaml:
-            return FileNotFoundError("YAML configuration not provided. `self.config_yaml=None`.")
+            return FileNotFoundError(
+                "YAML configuration not provided. `self.config_yaml=None`."
+            )
         data = make_data(path=Path(self.config_yaml))[0][0]
         bad_props = []
         hints = typing.get_type_hints(type(self))
@@ -45,8 +50,8 @@ class CompilerConfig:
                     continue
                 elif isinstance(data[property], hints.get(property)):
                     logger.debug(f"Setting {property} to {data[property]}.")
-                    setattr(self, property, data[property])  
-                else: 
+                    setattr(self, property, data[property])
+                else:
                     bad_props.append(property)
             except KeyError:
                 bad_props.append(property)

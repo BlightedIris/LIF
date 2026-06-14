@@ -10,6 +10,7 @@ dependencies = [
     "matplotlib>=3.10.8",
     "norse>=1.1.0",
     "pandas>=3.0.2",
+    "ruff>=0.15.16",
     "seaborn>=0.13.2",
 ]
 

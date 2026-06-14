@@ -1,5 +1,3 @@
-import neuron_pkg::neuron_t;
-
 module neuron
 #(
     parameter int INPUT_C,
@@ -8,11 +6,11 @@ module neuron
     parameter int REFRACTORY_PERIOD,
     parameter int GATE,
     parameter int BIAS,
-    parameter int B_DEPTH,
-    parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS
+    parameter int B_DEPTH
 )(
     input logic CLK, RST,
     input logic [INPUT_C-1:0] sINs,
+    input logic signed [B_DEPTH-1:0] WEIGHTS [0:INPUT_C-1],
     output logic sOUT
 );
     // Vars
@@ -23,15 +21,15 @@ module neuron
     logic [POTENTIAL_WIDTH:0] decayed_voltage;
     logic [POTENTIAL_WIDTH:0] refractory_voltage;
     logic [POTENTIAL_WIDTH:0] base_voltage;
-    logic signed [B_DEPTH-1:0] synaptic_current;
+    logic signed [B_DEPTH-1:0] W_SUM;
 
     weight_manager #(
         .INPUT_C(INPUT_C),
-        .B_DEPTH(B_DEPTH),
-        .WEIGHTS(WEIGHTS)
+        .B_DEPTH(B_DEPTH)
     ) u_weight_manager (
+        .WEIGHTS(WEIGHTS),
         .sINs(sINs),
-        .W_Status(synaptic_current)
+        .W_SUM(W_SUM)
     );
 
     assign sOUT = (MEMBRANE_V >= (POTENTIAL_WIDTH+1)'(THRESH));
@@ -46,8 +44,7 @@ module neuron
         if (RST || sOUT) begin
             MEMBRANE_V <= '0;
         end else begin
-                next_voltage = $signed(B_DEPTH'(base_voltage)) + $signed(synaptic_current);
-
+            next_voltage = $signed(B_DEPTH'(base_voltage)) + $signed(W_SUM);
             // Clamp to [0, THRESH] so membrane potential never goes negative or wraps.
             if (next_voltage < 0) begin
                 MEMBRANE_V <= '0;
@@ -57,7 +54,6 @@ module neuron
                 MEMBRANE_V <= (POTENTIAL_WIDTH+1)'(next_voltage);
             end
         end
-
     end
 
 endmodule
