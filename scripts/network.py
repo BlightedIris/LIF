@@ -5,7 +5,7 @@ from neuron import NeuronState
 from input_neuron import InputLayer
 from layer import HiddenLayer, HiddenLayerInterface, InstantiateHiddenLayerIO, InstantiateHiddenLayerParams
 import sys
-from utils import make_module_header
+from ptsv import make_module_header
 
 sys.path.insert(0, "..")
 from ptsv import Layer, Props, SvIO, SvParameter
@@ -15,7 +15,6 @@ class Network(nn.Module):
     def __init__(
         self,
         layers: list[Layer],
-        sparsity: float = -1
     ):
         super().__init__()
 
@@ -23,7 +22,6 @@ class Network(nn.Module):
         self.init_props = Props(
             **{
                 "layers": layers,
-                "sparsity": sparsity,
             }
         )
 
@@ -117,10 +115,3 @@ class Network(nn.Module):
 
             f.write(f"\tassign sOUTs = layer_{i}_output;\n")
             f.write("endmodule\n")
-
-
-if __name__ == "__main__":
-    net = Network(
-        [Layer(10, False), Layer(10, False), Layer(10, True), Layer(10, True)],
-        sparsity=0.4
-    )
