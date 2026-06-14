@@ -1,2 +1,2 @@
-export_dir: generated
 network_name: test
+export_dir: generated/test

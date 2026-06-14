@@ -1,11 +1,12 @@
 import torch
-from pathlib import Path 
+from pathlib import Path
 import sys
 import importlib.util
 import inspect
 from logging import getLogger
 
 logger = getLogger(__name__)
+
 
 def export_model(model, export_dir: Path):
     try:
@@ -14,21 +15,24 @@ def export_model(model, export_dir: Path):
         module = sys.modules.get(model.__class__.__module__)
         location = module.__file__
     output_dict = {
-        'state_dict': model.state_dict(),
-        'class_name': model.__class__.__name__,
-        'location': location,
-        'init_props': vars(model.init_props)
+        "state_dict": model.state_dict(),
+        "class_name": model.__class__.__name__,
+        "location": location,
+        "init_props": vars(model.init_props),
     }
 
     logger.debug(output_dict)
 
     torch.save(output_dict, export_dir)
 
+
 def add_dataclasses_to_safe_globals(root: Path, path: Path | None = None):
     if not path:
         path = root
     elif path and not str(path.absolute()).startswith(str(root.absolute())):
-        raise PermissionError("Attempted to add classes that are outside of the PTSV allowed root.")
+        raise PermissionError(
+            "Attempted to add classes that are outside of the PTSV allowed root."
+        )
     for module in path.iterdir():
         if module.is_dir():
             add_dataclasses_to_safe_globals(path=module, root=root)
@@ -49,18 +53,18 @@ def load_model(path):
     root = Path(__file__).parent / "datatypes"
     sys.path.insert(0, str(root.parent))
     add_dataclasses_to_safe_globals(root=root)
-    data = torch.load(path, map_location='cpu', weights_only=True)
-    
-    spec = importlib.util.spec_from_file_location(data['class_name'], data['location'])
+    data = torch.load(path, map_location="cpu", weights_only=True)
+
+    spec = importlib.util.spec_from_file_location(data["class_name"], data["location"])
     module = importlib.util.module_from_spec(spec)
-    sys.modules[data['class_name']] = module
+    sys.modules[data["class_name"]] = module
     spec.loader.exec_module(module)
-    
-    cls = getattr(module, data['class_name'])
-    model = cls(**data['init_props'])
-    model.load_state_dict(data['state_dict'])
+
+    cls = getattr(module, data["class_name"])
+    model = cls(**data["init_props"])
+    model.load_state_dict(data["state_dict"])
     model.eval()
 
     logger.debug(model)
-    
+
     return model
