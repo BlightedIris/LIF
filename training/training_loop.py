@@ -2,10 +2,10 @@ import torch
 import torch.nn as nn
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
-from network import Network, ConnectionTypes
+from network import Network
 from neuron import NeuronState
-from utils import latency_encode
 from pathlib import Path
+from ptsv import Layer, compose_layers
 
 # Parameter ranges for the model. The training loop will randomly sample from these ranges for each layer.
 MAX_THRESHOLD = 1
@@ -66,11 +66,7 @@ def train(
 
     # --- Model ---
     model = Network(layers=LAYERS, 
-                    gate=[MIN_GATE, MAX_GATE], 
-                    threshold=[MIN_THRESHOLD, MAX_THRESHOLD], 
-                    decay=[MIN_DECAY, MAX_DECAY], 
-                    refractory_power=[MIN_REFRACTORY_POWER, MAX_REFRACTORY_POWER],
-                    sparsity=SPARSITY, connection_type=ConnectionTypes.sprse_r).to(device)
+                    ).to(device)
 
     # --- Optimiser ---
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)

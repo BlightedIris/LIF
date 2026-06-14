@@ -1,14 +1,7 @@
-from enum import Enum
 import torch
 import torch.nn as nn
 import math
 import torch.nn.functional as F
-
-class ConnectionTypes(Enum):
-    fc = 0  # Fully Connected
-    sprse_r = 1  # Sparse Random
-    sprse_d = 2  # Sparse Diagonal
-    sprse_s = 3  # Sparse Spaced
 
 
 class MaskedLinear(nn.Module):

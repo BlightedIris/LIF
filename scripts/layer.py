@@ -1,8 +1,8 @@
 from neuron import Neuron, NeuronState, NeuronInterface, InstantiateNeuronIO, InstantiateNeuronParams
 import torch
 from torch import nn as nn
-from utils import build_random_mask, make_module_header
-from classes import MaskedLinear
+from ptsv import build_random_mask, make_module_header
+from ptsv.classes.masked_linear import MaskedLinear
 from pathlib import Path
 from ptsv import SvIO, SvParameter, Layer
 from dataclasses import dataclass

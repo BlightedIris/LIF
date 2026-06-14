@@ -2,7 +2,7 @@ import torch
 from pathlib import Path
 from ptsv import SvIO, SvParameter
 from math import log2, floor
-from utils import make_module_header
+from ptsv import make_module_header
 from dataclasses import dataclass
 
 @dataclass
