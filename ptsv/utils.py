@@ -72,7 +72,10 @@ def export_model(model, export_dir: Path):
         location = inspect.getfile(model.__class__)
     except TypeError:
         module = sys.modules.get(model.__class__.__module__)
+        if not module:
+            raise ModuleNotFoundError(name=model.__class__, path=model.__class__.__module__)
         location = module.__file__
+    
     output_dict = {
         "state_dict": model.state_dict(),
         "class_name": model.__class__.__name__,
@@ -115,10 +118,16 @@ def load_model(path):
     data = torch.load(path, map_location="cpu", weights_only=True)
 
     spec = importlib.util.spec_from_file_location(data["class_name"], data["location"])
+    if not spec:
+        raise Exception("Failed to import spec.\nModel Loading Failed.")
+    
     module = importlib.util.module_from_spec(spec)
     sys.modules[data["class_name"]] = module
+    
+    if not spec.loader:
+        raise Exception("Failed to import spec.\nModel Loading Failed.")
+    
     spec.loader.exec_module(module)
-
     cls = getattr(module, data["class_name"])
     model = cls(**data["init_props"])
     model.load_state_dict(data["state_dict"])
