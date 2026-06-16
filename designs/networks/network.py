@@ -13,9 +13,9 @@ OUTPUT_C = 10
 
 @dataclass
 class NetworkInterface(_NetworkInterface):
-    name = "network",
+    name = "network"
     sv = None
-    layers: list[InputLayer|HiddenLayer] = LAYERS,
+    layers: list[InputLayer|HiddenLayer] = LAYERS
     parameters=[
                     SvParameter(type="int", name="IN_NEURONS", value=IN_NEURONS),
                     SvParameter(type="int", name="INPUT_VALUE_RANGE", value=255),
