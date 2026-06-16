@@ -1,17 +1,13 @@
-from .layer import Layer, DefaultHiddenLayer, compose_layers
-from .props import Props
-from .compiler_config import CompilerConfig
-from .template import Template, SvIO, SvParameter
-from .masked_linear import MaskedLinear
+from .utils.compiler_config import CompilerConfig
+from .utils.interface import SvIO, SvParameter
+from .primitives.masked_linear import MaskedLinear
+from .primitives.neuron import _Neuron, _NeuronInterface
 
 __all__ = [
-    "Layer",
-    "DefaultHiddenLayer",
-    "compose_layers",
-    "Props",
     "CompilerConfig",
-    "Template",
     "SvIO",
     "SvParameter",
-    "MaskedLinear"
+    "MaskedLinear",
+    "_Neuron", 
+    "_NeuronInterface",
 ]

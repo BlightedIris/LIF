@@ -2,7 +2,7 @@ from neuron import Neuron, NeuronState, NeuronInterface, InstantiateNeuronIO, In
 import torch
 from torch import nn as nn
 from ptsv import build_random_mask, make_module_header
-from ptsv.classes.masked_linear import MaskedLinear
+from ptsv.classes.primitives.masked_linear import MaskedLinear
 from pathlib import Path
 from ptsv import SvIO, SvParameter, Layer
 from dataclasses import dataclass
@@ -72,7 +72,6 @@ class HiddenLayer(nn.Module):
         self.prev_spikes: torch.Tensor | None = None
     
     def forward(self, spikes: torch.Tensor, state: NeuronState) -> tuple[torch.Tensor, list[NeuronState]]:
-        new_membrane_potentials = []
         input_currents = self.weights(spikes)
         prev_spikes = self.prev_spikes
         if (

@@ -8,12 +8,7 @@ from ptsv.utils import (
     make_module_header
     )
 from ptsv.classes import (
-    Layer,
-    Props,
-    DefaultHiddenLayer,
-    compose_layers,
     CompilerConfig,
-    Template,
     SvIO,
     SvParameter,
     MaskedLinear
@@ -23,12 +18,7 @@ from ptsv.__main__ import main as compile
 __all__ = [
     "export_model",
     "load_model",
-    "Layer",
-    "Props",
-    "DefaultHiddenLayer",
-    "compose_layers",
     "CompilerConfig",
-    "Template",
     "compile",
     "SvIO",
     "SvParameter",
