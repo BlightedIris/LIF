@@ -12,6 +12,7 @@ class HiddenLayerInterface(_LayerInterface):
     linear: MaskedLinear
     inhibition: torch.nn.Parameter
     sv = None
+    name: str = "hidden_layer"
 
 class HiddenLayer(_Layer):
     def __init__(self, interface: HiddenLayerInterface) -> None:
