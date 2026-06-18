@@ -9,7 +9,8 @@ Any kind of proposed product/action/service/etc. must answer the following quest
 Are we doing the right thing? -> From a moral perpective, is this a good mean?
 Are we doing the right thing in the right amount? -> Is is possible that we are doing too much/too little of that good thing such that it becomes a negative?
 Are we doing the right thing for the right reasons? -> Are our motivations good? Are we solving the right problem? Is this the right solution?
-Are we foing the right thing for the correct outcomes? -> Are the outcomes of this actually the ones we desire? If they turn out to not be, do we have a plan to fix that?
+Are we doing the right thing for the correct outcomes? -> Are the outcomes of this actually the ones we desire? If they turn out to not be, do we have a plan to fix that?
+This has to be the anti VR. This technology can only exist in a way that makes us be more present in the real world.
 
 We need a:
 EEG: check openBCI as a probably the best place to start? Some useful dev kits.
@@ -26,4 +27,9 @@ We need to consider what is controled/how it is controled.
 
 
 # Product
-Seamless integration of spiking neural networks to control prosthetic hand directly from EEG signals. (applicable to all kinds of prosthetics/BCI driven applications, but this is the start)
+Prosthetics
+Power grid management
+Prediction + control in systems
+Live optimisation
+HFT
+Smart Home systems // Top idea
