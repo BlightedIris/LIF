@@ -36,7 +36,7 @@ class SvParameters:
 
     def parse(self):
         params: list[SvParameter] = []
-        count = max([len(param) for param in self.__dataclass_fields__ if isinstance(getattr(self, param), list)])
+        count = max([len(getattr(self, param)) for param in self.__dataclass_fields__ if isinstance(getattr(self, param), list)])
         for i in range(count):
             params.append(SvParameter(
                 type=self.type[i] if isinstance(self.type, list) else self.type,
@@ -88,7 +88,7 @@ class _Interface:
                 if "parameter" in line:
                     for p in re.finditer(PARAM_RE, line):
                         sv_params[p.group(3)] = SvParameter(
-                            name=p.group(3), type=p.group(1), size=p.group(2), unpacked_size=p.group(4)
+                            name=p.group(3), type=p.group(1), size=p.group(2), unpacked_size=p.group(4) if len(p.groups()) == 5 else ""
                         )
 
                 if "input" in line or "output" in line:

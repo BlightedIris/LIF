@@ -12,7 +12,7 @@ class _NetworkInterface(_Interface):
     layers: list[_Layer]
 
 class _Network(nn.Module):
-    def __init__(self, interface: _NetworkInterface = _NetworkInterface("", [], [], None, [])) -> None:
+    def __init__(self, **kwargs) -> None:
         super().__init__()
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
 

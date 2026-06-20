@@ -1,40 +1,53 @@
 import torch
 from dataclasses import dataclass
-from ...ptsv.classes.primitives.layer import _LayerInterface, _Layer
-from ...ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
+from ptsv.classes.primitives.layer import _LayerInterface, _Layer
+from ptsv.classes.primitives.masked_linear import MaskedLinear
+from ..neurons.neuron.neuron import Neuron
+from ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
 from pathlib import Path
+from typing import Any
 
-NEURON_COUNT = 784
-INPUT_VALUE_RANGE = 255
-PARAMS = SvParameters(type="int",
-                       name=["N_NEURONS, INPUT_VALUE_RANGE"],
-                       value=["784", "255"]).parse()
+PARAMS = SvParameters(type="int", name=["N_NEURONS, INPUT_VALUE_RANGE"]).parse()
 IO = [
     SvIO("input", "CLK", "logic", value="CLK"),
     SvIO("input", "RST", "logic", value="RST"),
     SvIO("input", "DATA_IN", "logic [7:0]", "[0:N_NEURONS]"),
     SvIO("output", "sOUTs", "logic [N_NEURONS-1:0]")
     ]
-
+SPARSITY = 1
 
 @dataclass
 class InputLayerInterface(_LayerInterface):
-    name: str = "input_layer"
-    params: list[SvParameter] = PARAMS
-    io: list[SvIO] = IO
-    sv: Path | None = None
-    neuron_count: int = NEURON_COUNT
-    input_value_range:int  = INPUT_VALUE_RANGE
-    sparsity: float = 0
+    params: list[SvParameter]
+    io: list[SvIO]
+    sv: Path | None
+    neuron_count: int
+    input_value_range:int
+    sparsity: float
 
 
 class InputLayer(_Layer):
-    def __init__(self, interface: InputLayerInterface) -> None:
+    def __init__(self, **kwargs) -> None:
         super().__init__()
-        self.interface = interface
+        if isinstance(kwargs.get("interface"), InputLayerInterface):
+            self.interface = kwargs["interface"]
+        else:
+            neuron_count=kwargs["neuron_count"]
+            input_range=kwargs["input_range"]
+            self.interface = InputLayerInterface(
+                sparsity=SPARSITY,
+                in_features=neuron_count,
+                neuron_count=neuron_count,
+                linear=MaskedLinear(in_features=neuron_count, out_features=neuron_count,sparsity=1),
+                neuron=Neuron(in_features=neuron_count, out_features=neuron_count),
+                io=IO,
+                params=PARAMS,
+                sv=None,
+                input_value_range=input_range,
+                name = "input_layer"
+            )
 
-    @staticmethod
-    def latency_encode(
+    def latency_encode(self,
         stimulus_intensity: torch.Tensor, time_steps: int
     ) -> torch.Tensor:
         """
@@ -52,9 +65,6 @@ class InputLayer(_Layer):
         spikes = (spike_times.unsqueeze(0) == t_indices).float()
         return spikes
 
-    def create_layer(self):
-        ...
-
     def instantiate_layer(self):
         string = "\tinput_layer #(\n"
         for i, param in enumerate(self.interface.params):
@@ -68,3 +78,10 @@ class InputLayer(_Layer):
             string += f"\t\t.{io.match()})"
         string += "\n\t);\n"
         return string
+    
+        
+    def create_weight_file(self, export_path: Path) -> Any:
+        ...
+
+    def create_layer_file(self, export_path: Path) -> Any:
+        ...

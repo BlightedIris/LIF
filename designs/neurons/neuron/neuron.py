@@ -4,9 +4,9 @@ from norse.torch.functional.threshold import threshold
 from pathlib import Path
 from dataclasses import dataclass
 from logging import getLogger
-from ....ptsv.classes.primitives.neuron import _Neuron, _NeuronInterface
-from ....ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
-from torch import rand
+from ptsv.classes.primitives.neuron import _Neuron, _NeuronInterface
+from ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
+from ptsv.classes.utils.interface import InterfaceMismatch
 
 logger = getLogger(__name__)
 
@@ -29,14 +29,31 @@ class NeuronInterface(_NeuronInterface):
     gate: nn.Parameter
     refractory_power: nn.Parameter
     threshold: nn.Parameter
-    sv: Path | None = Path(__file__).parent/"neuron.sv"
-    params: list[SvParameter] = PARAMS
-    io: list[SvIO] = IO
+    params: list[SvParameter]
+    io: list[SvIO]
+    sv: Path | None
 
 class Neuron(_Neuron):
-    def __init__(self, interface: NeuronInterface):
+    def __init__(self, **kwargs):
         super().__init__()
-        self.interface = interface
+        if isinstance(kwargs.get("interface"), NeuronInterface):
+            self.interface: NeuronInterface = kwargs["interface"]
+        else:
+            if not isinstance(kwargs["out_features"],int) or not isinstance(kwargs["in_features"], int):
+                raise InterfaceMismatch("{\ninterface: NeuronInterface,\n in_features: int,\n out_features: int\n}",
+                                  kwargs)
+                
+            self.interface = NeuronInterface(
+                name="neuron", 
+                decay=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
+                threshold=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
+                refractory_power=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
+                gate=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
+                io = IO,
+                params= PARAMS,
+                sv=Path(__file__).parent/"neuron.sv"
+            )
+
     
     def forward(
         self, inp: torch.Tensor, state: torch.Tensor

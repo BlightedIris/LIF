@@ -1,10 +1,7 @@
 from ptsv.utils import (
     export_model, 
     load_model, 
-    add_dataclasses_to_safe_globals, 
-    build_diagonal_mask,
-    build_random_mask,
-    build_spaced_mask,
+    add_dataclasses_to_safe_globals,
     make_module_header
     )
 from ptsv.classes import (
@@ -22,10 +19,7 @@ __all__ = [
     "compile",
     "SvIO",
     "SvParameter",
-    "add_dataclasses_to_safe_globals", 
-    "build_diagonal_mask",
-    "build_random_mask",
-    "build_spaced_mask",
+    "add_dataclasses_to_safe_globals",
     "make_module_header",
     "MaskedLinear"
 ]
