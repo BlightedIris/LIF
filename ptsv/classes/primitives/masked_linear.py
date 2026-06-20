@@ -1,7 +1,49 @@
 import torch
 import torch.nn as nn
 import math
+from math import floor
+from random import randint
 import torch.nn.functional as F
+
+def build_random_mask(
+    in_features: int, out_features: int, sparsity: float
+) -> torch.Tensor:
+    k = max(0, min(floor(sparsity * in_features), in_features))
+    mask = torch.zeros((out_features, in_features), dtype=torch.float32)
+    if k == 0:
+        return mask
+    for out_idx in range(out_features):
+        active_inputs = torch.randperm(in_features)[:k]
+        mask[out_idx, active_inputs] = 1.0
+    return mask
+
+
+def build_diagonal_mask(input_features, output_features, sparsity):
+    # Absolutely dog shit // DO NOT USE lol
+    return torch.tensor(
+        [
+            (
+                [0] * i
+                + [1] * floor(sparsity * input_features)
+                + [0] * (input_features - floor(sparsity * input_features) - i)
+            )[:input_features]
+            for i, _ in enumerate(range(output_features))
+        ]
+    )
+
+
+def build_spaced_mask(input_features, output_features, sparsity):
+    # Worse and less useful than the random mask // DO NOT USE unless for experimentation /
+    template = (
+        ([1] + [0] * floor(1 / sparsity)) * floor(input_features * sparsity)
+        + [0] * (input_features - floor(sparsity * input_features))
+    )[:input_features]
+    masks = []
+    for _ in range(output_features):
+        offset = randint(0, len(template))
+        masks.append(template[offset:] + template[:offset])
+
+    return torch.tensor(masks)
 
 
 class MaskedLinear(nn.Module):
@@ -10,11 +52,14 @@ class MaskedLinear(nn.Module):
     mask shape must be (out_features, in_features).
     """
 
-    def __init__(self, in_features, out_features, mask, dtype=None):
+    def __init__(self, in_features, out_features, sparsity):
         super().__init__()
+        
+        mask = build_random_mask(in_features, out_features, sparsity)
+        
         factory_kwargs = {
             "device": "cuda" if torch.cuda.is_available() else "cpu",
-            "dtype": dtype,
+            "dtype": mask.dtype,
         }
 
         self.in_features = in_features
@@ -23,9 +68,8 @@ class MaskedLinear(nn.Module):
         if mask.shape != (out_features, in_features):
             raise ValueError(f"mask must have shape ({out_features}, {in_features}), got {tuple(mask.shape)}")
 
-        # Stored as buffer so it moves with .to(device) but is not trainable.
         self.mask: torch.Tensor
-        self.register_buffer("mask", (mask != 0).to(dtype=torch.float32))
+        self.register_buffer("mask", (mask != 0).to(dtype=mask.dtype))
 
         self.weights = nn.Parameter(
             torch.empty((out_features, in_features), **factory_kwargs)
@@ -36,7 +80,7 @@ class MaskedLinear(nn.Module):
     def reset_parameters(self):
         # Same init style as nn.Linear
         nn.init.kaiming_uniform_(self.weights, a=math.sqrt(5))
-        if self.BIAS is not None:
+        if self.biases is not None:
             fan_in = self.in_features
             bound = 1 / math.sqrt(fan_in) if fan_in > 0 else 0
             nn.init.uniform_(self.biases, -bound, bound)

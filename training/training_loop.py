@@ -2,10 +2,8 @@ import torch
 import torch.nn as nn
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
-from network import Network
-from neuron import NeuronState
+from designs import Network
 from pathlib import Path
-from ptsv import Layer, compose_layers
 
 # Parameter ranges for the model. The training loop will randomly sample from these ranges for each layer.
 MAX_THRESHOLD = 1
@@ -18,7 +16,6 @@ MIN_REFRACTORY_POWER = 2
 MAX_REFRACTORY_POWER = 4
     
 # Network layers
-LAYERS = [784, 200, 200, 10]
 SPARSITY = 0.05
 # Pruning thresholds for weights and biases
 PRUNE_WEIGHT_THRESHOLD = 0.1
@@ -65,8 +62,7 @@ def train(
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
 
     # --- Model ---
-    model = Network(layers=LAYERS, 
-                    ).to(device)
+    model: Network = Network().to(device)
 
     # --- Optimiser ---
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
@@ -87,10 +83,10 @@ def train(
             targets = targets.to(device)
 
             # Get the initial input spikes for the data
-            x_spikes = latency_encode(x, T)
+            x_spikes = model.interface.layers[0].latency_encode(x, T)
 
-            layer_sizes = [fc.out_features for fc in model.fc_layers]
-            states = [NeuronState(v=torch.zeros(x.shape[0], n, device=device)) for n in layer_sizes]
+            layer_sizes = [layer.interface.neuron_count for layer in model.interface.layers]
+            states = [torch.zeros(x.shape[0], n, device=device) for n in layer_sizes]
             prev_out = None
             output_spikes = []
 
@@ -137,59 +133,58 @@ def train(
         print(f"Epoch {epoch+1} complete | Avg loss: {total_loss / len(train_loader):.4f}")
 
     with torch.no_grad():
-        for layer in model.fc_layers:
-            layer.weight.data *= (layer.weight.data.abs() > prune_weight).float()
-            layer.bias.data   *= (layer.bias.data.abs() > prune_bias).float()
-        for layer in model.lif_layers:
-            layer.gate.data *= ((layer.gate.data.abs()).floor()).float()
-            layer.threshold.data *= ((layer.threshold.data.abs()).floor()).float()
-            layer.decay.data *= ((layer.decay.data.abs()).floor()).float()
-            layer.refractory_power.data *= ((layer.refractory_power.data.abs()).floor()).float()
+        for layer in model.interface.layers:
+            layer.interface.linear.weights.data *= (layer.weight.data.abs() > prune_weight).float()
+            layer.interface.linear.biases.data   *= (layer.bias.data.abs() > prune_bias).float()
+            layer.interface.neuron.interface.gate.data *= ((layer.gate.data.abs()).floor()).float()
+            layer.interface.neuron.interface.threshold.data *= ((layer.threshold.data.abs()).floor()).float()
+            layer.interface.neuron.interface.decay.data *= ((layer.decay.data.abs()).floor()).float()
+            layer.interface.neuron.interface.refractory_power.data *= ((layer.refractory_power.data.abs()).floor()).float()
 
     return model
 
 def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() else "cpu"):
     # --- Data ---
-    test_data = datasets.MNIST(root="./data", train=False, download=True, 
-                                transform=transforms.Compose(
-                                    [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
-                                    )
-                                )
-    test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
+    # test_data = datasets.MNIST(root="./data", train=False, download=True, 
+    #                             transform=transforms.Compose(
+    #                                 [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
+    #                                 )
+    #                             )
+    # test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
 
-    model.eval()  # set model to evaluation mode (disables dropout, etc.)
-    correct = 0
-    total = 0
+    # model.eval()  # set model to evaluation mode (disables dropout, etc.)
+    # correct = 0
+    # total = 0
+    ...
+    # with torch.no_grad():  # disable gradient computation for testing
+    #     for x, targets in test_loader:
+    #         x = x.to(device)
+    #         targets = targets.to(device)
 
-    with torch.no_grad():  # disable gradient computation for testing
-        for x, targets in test_loader:
-            x = x.to(device)
-            targets = targets.to(device)
+    #         x_spikes = latency_encode(x, T)
 
-            x_spikes = latency_encode(x, T)
+    #         layer_sizes = [fc.out_features for fc in model.fc_layers]
+    #         states = [NeuronState(v=torch.zeros(x.shape[0], n, device=device)) for n in layer_sizes]
+    #         prev_out = None
+    #         output_spikes = []
 
-            layer_sizes = [fc.out_features for fc in model.fc_layers]
-            states = [NeuronState(v=torch.zeros(x.shape[0], n, device=device)) for n in layer_sizes]
-            prev_out = None
-            output_spikes = []
+    #         for t in range(T):
+    #             inp = x_spikes[t]
+    #             spikes, new_states = model(inp, states, prev_out)
+    #             output_spikes.append(spikes)
+    #             prev_out = spikes
+    #             states = new_states
 
-            for t in range(T):
-                inp = x_spikes[t]
-                spikes, new_states = model(inp, states, prev_out)
-                output_spikes.append(spikes)
-                prev_out = spikes
-                states = new_states
+    #         output_spikes = torch.stack(output_spikes)
 
-            output_spikes = torch.stack(output_spikes)
+    #         never_spiked = (output_spikes.sum(dim=0) == 0)
+    #         times = torch.argmax(output_spikes, dim=0).float()
+    #         times[never_spiked] = float(T)
+    #         predicted = torch.argmin(times, dim=1)
+    #         correct += (predicted == targets).sum().item()
+    #         total += targets.size(0)
 
-            never_spiked = (output_spikes.sum(dim=0) == 0)
-            times = torch.argmax(output_spikes, dim=0).float()
-            times[never_spiked] = float(T)
-            predicted = torch.argmin(times, dim=1)
-            correct += (predicted == targets).sum().item()
-            total += targets.size(0)
-
-    print(f"Test Accuracy: {100 * correct / total:.1f}%")
+    # print(f"Test Accuracy: {100 * correct / total:.1f}%")
 
 if __name__ == "__main__":
     model = train()

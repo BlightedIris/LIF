@@ -11,7 +11,7 @@ class _NeuronInterface(_Interface):
 
 
 class _Neuron(nn.Module):
-    def __init__(self, interface : _NeuronInterface = _NeuronInterface("", [], [], None)):
+    def __init__(self, **kwargs):
         super().__init__()
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
