@@ -11,9 +11,9 @@ from .. neurons.neuron.neuron import Neuron
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 
 PARAMS = [
-    SvParameter("int", "N_NEURONS"),
-    SvParameter("int", "IN_FEATURES"),
-    SvParameter("int", "B_DEPTH"),
+    SvParameter("int", "neuron_count"),
+    SvParameter("int", "in_features"),
+    SvParameter("int", "b_depth"),
 ]
 
 IO = [
@@ -28,7 +28,6 @@ IO = [
 class HiddenLayerInterface(_LayerInterface):
     neuron: Neuron
     linear: MaskedLinear
-    inhibition: torch.Tensor
     name: str
 
 class HiddenLayer(_Layer):
@@ -42,10 +41,10 @@ class HiddenLayer(_Layer):
             sparsity: float = kwargs.get("sparsity")
             in_features: int = kwargs.get("in_features")
             inhibition: bool = kwargs.get("inhibition")
+            
+            self.inhib = nn.Parameter(torch.zeros(neuron_count, neuron_count) , requires_grad=False)
             if inhibition:
-                if_inhibition = nn.Parameter(torch.rand(neuron_count, neuron_count) * (torch.ones(neuron_count, neuron_count) - torch.eye(neuron_count))) 
-            else:
-                if_inhibition = nn.Parameter(torch.zeros(neuron_count, neuron_count) , requires_grad=False)
+                self.inhib = nn.Parameter(torch.rand(neuron_count, neuron_count) * (torch.ones(neuron_count, neuron_count) - torch.eye(neuron_count))) 
 
             linear: MaskedLinear = MaskedLinear(in_features=in_features, out_features=neuron_count, sparsity=sparsity)
             neuron: Neuron = Neuron(in_features=in_features,out_features=neuron_count)
@@ -59,13 +58,12 @@ class HiddenLayer(_Layer):
                 linear=linear,
                 neuron=neuron,
                 neuron_count=neuron_count,
-                inhibition=if_inhibition,
+                inhibition=inhibition,
                 name="hidden_layer"
             )
         
         self.linear = self.interface.linear
         self.neuron = self.interface.neuron
-        self.inhib = self.interface.inhibition
         
     def forward(self, spikes: torch.Tensor, state: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
         input_currents = self.linear(spikes)
@@ -92,9 +90,11 @@ class HiddenLayer(_Layer):
         ...
 
 
-    def instantiate_layer(self) -> str:
-        ...
-
-
+    def instantiate_layer(self, **kwargs) -> str:
+        string =  f"\tlogic [{self.interface.neuron_count-1}:0] layer_{kwargs["layer_index"]}_output = '0;\n"
+        string += f"\thidden_layer #(\n"
+        for parameter in self.interface.params:
+            string += parameter.match() + ""
+        return string
     def create_layer_file(self, export_path: Path) -> Any:
         ...

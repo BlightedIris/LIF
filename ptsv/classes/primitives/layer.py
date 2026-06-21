@@ -34,7 +34,7 @@ class _Layer(nn.Module):
         ...
 
     @abstractmethod
-    def instantiate_layer(self) -> str:
+    def instantiate_layer(self, *args, **kwargs) -> str:
         ...
     
     @abstractmethod
