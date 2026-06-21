@@ -59,30 +59,6 @@ class InputLayer(_Layer):
         self.linear = self.interface.linear
         self.neuron = self.interface.neuron
 
-    def forward(self, spikes: torch.Tensor, state: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        input_currents = self.linear(spikes)
-        prev_spikes = self.prev_spikes
-        if (
-            prev_spikes is None
-            or prev_spikes.shape != state.shape
-            or prev_spikes.device != state.device
-            or prev_spikes.dtype != state.dtype
-        ):
-            prev_spikes = torch.zeros_like(state)
-            self.prev_spikes = prev_spikes
-        
-        # Apply per-layer recurrent inhibition from previous timestep spikes.
-        state = state + prev_spikes @ self.inhib.T
-
-
-        # pass the input currents to the LIF layer, which will apply the LIF dynamics and return the new spikes and the new state of the neurons.
-        spikes, new_membrane_potential = self.neuron(input_currents, state)
-
-        # Keep the recurrence state as a cache of spike values, not a growing autograd graph.
-        self.prev_spikes = spikes.detach()
-
-        return spikes, new_membrane_potential
-        
 
     def latency_encode(self,
         stimulus_intensity: torch.Tensor, time_steps: int
@@ -102,23 +78,23 @@ class InputLayer(_Layer):
         spikes = (spike_times.unsqueeze(0) == t_indices).float()
         return spikes
 
-    def instantiate_layer(self):
+    def instantiate_layer(self, *args, **kwargs):
         string = "\tinput_layer #(\n"
+
         for i, param in enumerate(self.interface.params):
             if i != 0:
                 string += ",\n"
-            string += f"\t\t.{param.match()})"
-        string += f"\n\t) {self.name} (\n"
+            string += f"\t\t{param.match()}"
+        string += f"\n\t) {self.interface.name}_{kwargs["index"]} (\n"
         for i, io in enumerate(self.interface.io):
             if i != 0:
                 string += ",\n"
-            string += f"\t\t.{io.match()})"
+            string += f"\t\t{io.match()}"
         string += "\n\t);\n"
         return string
     
         
     def create_weight_file(self, export_path: Path) -> Any:
-        ...
-
+        return ""
     def create_layer_file(self, export_path: Path) -> Any:
         ...

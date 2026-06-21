@@ -4,6 +4,8 @@ from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
 from designs import Network
 from pathlib import Path
+import ptsv
+from ptsv import CompilerConfig
 
 # Parameter ranges for the model. The training loop will randomly sample from these ranges for each layer.
 MAX_THRESHOLD = 1
@@ -47,8 +49,8 @@ def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> tor
     return nn.functional.cross_entropy(scores, targets)
 
 def train(
-    n_epochs: int = 30,
-    T: int = 15,
+    n_epochs: int = 1,
+    T: int = 5,
     batch_size: int = 64,
     learning_rate: float = 1e-3,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
@@ -74,8 +76,8 @@ def train(
         correct = 0
         total = 0
         
-        prune_weight = max(PRUNE_WEIGHT_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
-        prune_bias = max(PRUNE_BIAS_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
+        # prune_weight = max(PRUNE_WEIGHT_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
+        # prune_bias = max(PRUNE_BIAS_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
 
         for i, (x, targets) in enumerate(train_loader):
             # moving to the device (GPU or CPU)... must be done for every batch, every tensor.
@@ -85,7 +87,7 @@ def train(
             # Get the initial input spikes for the data
             x_spikes = model.layers[0].latency_encode(x, T)
 
-            layer_sizes = [layer.interface.neuron_count for layer in model.layers]
+            layer_sizes = [layer.interface.neuron_count for layer in model.layers[1:]]
             states = [torch.zeros((x.shape[0], n), device=device) for n in layer_sizes]
 
             prev_out = None
@@ -132,14 +134,14 @@ def train(
         
         print(f"Epoch {epoch+1} complete | Avg loss: {total_loss / len(train_loader):.4f}")
 
-    with torch.no_grad():
-        for layer in model.interface.layers:
-            layer.interface.linear.weights.data *= (layer.weight.data.abs() > prune_weight).float()
-            layer.interface.linear.biases.data   *= (layer.bias.data.abs() > prune_bias).float()
-            layer.interface.neuron.interface.gate.data *= ((layer.gate.data.abs()).floor()).float()
-            layer.interface.neuron.interface.threshold.data *= ((layer.threshold.data.abs()).floor()).float()
-            layer.interface.neuron.interface.decay.data *= ((layer.decay.data.abs()).floor()).float()
-            layer.interface.neuron.interface.refractory_power.data *= ((layer.refractory_power.data.abs()).floor()).float()
+    # with torch.no_grad():
+    #     for layer in model.interface.layers:
+    #         layer.interface.linear.weights.data *= (layer.weight.data.abs() > prune_weight).float()
+    #         layer.interface.linear.biases.data   *= (layer.bias.data.abs() > prune_bias).float()
+    #         layer.interface.neuron.interface.gate.data *= ((layer.gate.data.abs()).floor()).float()
+    #         layer.interface.neuron.interface.threshold.data *= ((layer.threshold.data.abs()).floor()).float()
+    #         layer.interface.neuron.interface.decay.data *= ((layer.decay.data.abs()).floor()).float()
+    #         layer.interface.neuron.interface.refractory_power.data *= ((layer.refractory_power.data.abs()).floor()).float()
 
     return model
 
@@ -159,16 +161,15 @@ def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() e
         for x, targets in test_loader:
             x = x.to(device)
             targets = targets.to(device)
-            x_spikes = model.interface.layers[0].latency_encode(x, T)
-            layer_sizes = [fc.out_features for fc in model.fc_layers]
+            x_spikes = model.layers[0].latency_encode(x, T)
+            layer_sizes = [layer.interface.neuron_count for layer in model.layers[1:]]
             states = [torch.zeros(x.shape[0], n, device=device) for n in layer_sizes]
             prev_out = None
             output_spikes = []
             for t in range(T):
                 inp = x_spikes[t]
-                spikes, new_states = model(inp, states, prev_out)
+                spikes, new_states = model(inp, states)
                 output_spikes.append(spikes)
-                prev_out = spikes
                 states = new_states
             output_spikes = torch.stack(output_spikes)
             never_spiked = (output_spikes.sum(dim=0) == 0)
@@ -180,7 +181,12 @@ def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() e
     print(f"Test Accuracy: {100 * correct / total:.1f}%")
 
 if __name__ == "__main__":
-    model = train()
-    torch.save(model.state_dict(), "mnist_snn.pth")
-    test(model)
-    weights = torch.load(Path("mnist_snn.pth"))
+    # model = train()
+    # ptsv.export_model(model, Path(__file__).parent / "mnist_snn.pth")
+    # test(model)
+    ptsv.compile(model_path=Path(__file__).parent / "mnist_snn.pth", 
+                 config=CompilerConfig(
+                    config_yaml=Path(__file__).parent / "demo.yaml",
+                    export_dir=Path(__file__).parent
+                )
+    )

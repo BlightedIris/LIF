@@ -38,7 +38,7 @@ def export_model(model, export_dir: Path):
         "state_dict": model.state_dict(),
         "class_name": model.__class__.__name__,
         "location": location,
-        "init_props": vars(model.init_props),
+        "init_props": vars(model.interface),
     }
 
     logger.debug(output_dict)
@@ -73,9 +73,10 @@ def load_model(path):
     root = Path(__file__).parent / "classes"
     sys.path.insert(0, str(root.parent))
     add_dataclasses_to_safe_globals(root=root)
-    data = torch.load(path, map_location="cpu", weights_only=True)
+    data = torch.load(path, map_location="cpu", weights_only=False)
 
     spec = importlib.util.spec_from_file_location(data["class_name"], data["location"])
+
     if not spec:
         raise Exception("Failed to import spec.\nModel Loading Failed.")
     

@@ -4,8 +4,8 @@ from ptsv.classes.primitives import _NetworkInterface, _Network
 from ptsv import SvIO, SvParameter, make_module_header
 from dataclasses import dataclass
 
-from ..layers.input_layer import InputLayer
-from ..layers.hidden_layer import HiddenLayer
+from designs.layers.input_layer import InputLayer
+from designs.layers.hidden_layer import HiddenLayer
 import torch.nn as nn
 
 
@@ -65,15 +65,13 @@ class Network(_Network):
                 params= PARAMS,
                 layers=LAYERS,
             )
-        print(LAYERS)
         self.layers = nn.ModuleList(self.interface.layers)
-        print(list(self.named_parameters()))
 
     def forward(self, spikes: torch.Tensor, states: list[torch.Tensor]):
         new_states = []
         current_spikes = spikes
 
-        for layer, state in zip(self.layers, states):
+        for layer, state in zip(self.layers[1:], states):
             current_spikes, new_state = layer(current_spikes, state)
             new_states.append(new_state)
 
@@ -112,10 +110,7 @@ class Network(_Network):
                 layer.create_layer_file(
                     export_path=export_dir / "layers" / f"hidden_layer_{i}.sv"
                 )
-                f.write(
-                    f"\tlogic [{layer.neuron_count-1}:0] layer_{i}_output = '0;\n"
-                )
-                f.write(layer.instantiate_layer())
+                f.write(layer.instantiate_layer(layer_index=i))
                 f.write("\n")
 
             f.write(f"\tassign sOUTs = layer_{i}_output;\n")
