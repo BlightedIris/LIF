@@ -16,9 +16,10 @@ PARAMS = SvParameters(
     ).parse()
 
 IO = [
-    SvIO(io_type="input", name="CLK", size="logic", value="CLK"),
-    SvIO(io_type="input", name="RST", size="logic", value="RST"),
-    SvIO(io_type="input", name="WEIGHTS", size="logic signed [B_DEPTH-1:0]", unpacked_size="[0: INPUT_C-1]"),
+    SvIO(io_type="input", name="CLK", size="logic"),
+    SvIO(io_type="input", name="RST", size="logic"),
+    SvIO(io_type="input", name="sINs", size="logic [INPUT_C-1:0]"),
+    SvIO(io_type="input", name="WEIGHTS", size="logic signed [B_DEPTH-1:0]", unpacked_size="[0:INPUT_C-1]"),
     SvIO(io_type="output", name="sOUT", size="logic")
 ]
 
@@ -45,32 +46,37 @@ class Neuron(_Neuron):
                 
             self.interface = NeuronInterface(
                 name="neuron", 
-                decay=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
-                threshold=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
-                refractory_power=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
-                gate=nn.Parameter(torch.rand(kwargs["out_features"], kwargs["in_features"], dtype=torch.float32)),
+                decay=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
+                threshold=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
+                refractory_power=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
+                gate=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
                 io = IO,
                 params= PARAMS,
                 sv=Path(__file__).parent/"neuron.sv"
             )
+        
+        self.decay = self.interface.decay
+        self.gate = self.interface.gate
+        self.threshold = self.interface.threshold
+        self.refractory_power = self.interface.refractory_power
 
-    
+
     def forward(
         self, inp: torch.Tensor, state: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        v_above_gate = state > self.interface.gate
+        v_above_gate = state > self.gate
 
         # Brancheless if-else to compute decayed voltage:
         v_decayed = torch.where(
             v_above_gate,
-            (state - (state - self.interface.gate) / self.interface.decay).clamp(min=self.interface.gate),
-            state + (self.interface.gate - state) / self.interface.refractory_power,
+            (state - (state - self.gate) / self.decay).clamp(min=self.gate),
+            state + (self.gate - state) / self.refractory_power,
         )
 
         v_integrated = v_decayed + inp
 
         # Threshold is a surrogate gradient function
-        spike = threshold(v_integrated - self.interface.threshold, method="super", alpha=100.0)
+        spike = threshold(v_integrated - self.threshold, method="super", alpha=100.0)
 
         v_new = v_integrated * (1.0 - spike)
 

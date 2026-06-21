@@ -1,9 +1,10 @@
 import torch
+import torch.nn as nn
 from dataclasses import dataclass
 from ptsv.classes.primitives.layer import _LayerInterface, _Layer
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 from ..neurons.neuron.neuron import Neuron
-from ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
+from ptsv.classes.utils.interface import SvIO, SvParameters
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +19,6 @@ SPARSITY = 1
 
 @dataclass
 class InputLayerInterface(_LayerInterface):
-    params: list[SvParameter]
-    io: list[SvIO]
-    sv: Path | None
     neuron_count: int
     input_value_range:int
     sparsity: float
@@ -34,18 +32,57 @@ class InputLayer(_Layer):
         else:
             neuron_count=kwargs["neuron_count"]
             input_range=kwargs["input_range"]
+            inhibition=kwargs["inhibition"]
+            
             self.interface = InputLayerInterface(
                 sparsity=SPARSITY,
                 in_features=neuron_count,
                 neuron_count=neuron_count,
-                linear=MaskedLinear(in_features=neuron_count, out_features=neuron_count,sparsity=1),
+                linear=MaskedLinear(in_features=neuron_count, out_features=neuron_count,sparsity=SPARSITY),
                 neuron=Neuron(in_features=neuron_count, out_features=neuron_count),
                 io=IO,
                 params=PARAMS,
                 sv=None,
                 input_value_range=input_range,
-                name = "input_layer"
+                name = "input_layer",
+                inhibition=inhibition
             )
+        
+        if self.interface.inhibition:
+            self.inhib = nn.Parameter(
+                torch.rand(self.interface.neuron_count, self.interface.neuron_count) *
+                (torch.ones(self.interface.neuron_count, self.interface.neuron_count) - 
+                 torch.eye(self.interface.neuron_count))) 
+        else:
+            self.inhib = nn.Parameter(torch.zeros(self.interface.neuron_count, self.interface.neuron_count) , requires_grad=False)
+
+        self.linear = self.interface.linear
+        self.neuron = self.interface.neuron
+
+    def forward(self, spikes: torch.Tensor, state: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        input_currents = self.linear(spikes)
+        prev_spikes = self.prev_spikes
+        if (
+            prev_spikes is None
+            or prev_spikes.shape != state.shape
+            or prev_spikes.device != state.device
+            or prev_spikes.dtype != state.dtype
+        ):
+            prev_spikes = torch.zeros_like(state)
+            self.prev_spikes = prev_spikes
+        
+        # Apply per-layer recurrent inhibition from previous timestep spikes.
+        state = state + prev_spikes @ self.inhib.T
+
+
+        # pass the input currents to the LIF layer, which will apply the LIF dynamics and return the new spikes and the new state of the neurons.
+        spikes, new_membrane_potential = self.neuron(input_currents, state)
+
+        # Keep the recurrence state as a cache of spike values, not a growing autograd graph.
+        self.prev_spikes = spikes.detach()
+
+        return spikes, new_membrane_potential
+        
 
     def latency_encode(self,
         stimulus_intensity: torch.Tensor, time_steps: int

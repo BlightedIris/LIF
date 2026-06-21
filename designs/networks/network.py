@@ -1,12 +1,11 @@
 import torch
 from pathlib import Path
 from ptsv.classes.primitives import _NetworkInterface, _Network
-from ptsv import MaskedLinear
 from ptsv import SvIO, SvParameter, make_module_header
 from dataclasses import dataclass
-from ..neurons.neuron.neuron import Neuron, NeuronInterface
-from ..layers.input_layer import InputLayer, InputLayerInterface
-from ..layers.hidden_layer import HiddenLayer, HiddenLayerInterface
+
+from ..layers.input_layer import InputLayer
+from ..layers.hidden_layer import HiddenLayer
 import torch.nn as nn
 
 
@@ -15,7 +14,8 @@ OUTPUT_C = 10
 LAYERS = [
     InputLayer(
         neuron_count=IN_NEURONS,
-        input_range=255
+        input_range=255,
+        inhibition=True
     ),
     HiddenLayer(
         neuron_count=300,
@@ -50,8 +50,7 @@ IO =[
 
 @dataclass
 class NetworkInterface(_NetworkInterface):
-    name: str = "network"
-    sv: Path | None = None
+    ...
 
 class Network(_Network):
     def __init__(self, **kwargs):
@@ -60,16 +59,21 @@ class Network(_Network):
             self.interface = kwargs["interface"]
         else:
             self.interface = NetworkInterface(
+                name="network",
+                sv = None,
                 io = IO,
                 params= PARAMS,
                 layers=LAYERS,
             )
+        print(LAYERS)
+        self.layers = nn.ModuleList(self.interface.layers)
+        print(list(self.named_parameters()))
 
     def forward(self, spikes: torch.Tensor, states: list[torch.Tensor]):
         new_states = []
         current_spikes = spikes
 
-        for layer, state in zip(self.interface.layers, states):
+        for layer, state in zip(self.layers, states):
             current_spikes, new_state = layer(current_spikes, state)
             new_states.append(new_state)
 
