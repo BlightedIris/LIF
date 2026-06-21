@@ -83,10 +83,11 @@ def train(
             targets = targets.to(device)
 
             # Get the initial input spikes for the data
-            x_spikes = model.interface.layers[0].latency_encode(x, T)
+            x_spikes = model.layers[0].latency_encode(x, T)
 
-            layer_sizes = [layer.interface.neuron_count for layer in model.interface.layers]
-            states = [torch.zeros(x.shape[0], n, device=device) for n in layer_sizes]
+            layer_sizes = [layer.interface.neuron_count for layer in model.layers]
+            states = [torch.zeros((x.shape[0], n), device=device) for n in layer_sizes]
+
             prev_out = None
             output_spikes = []
 
@@ -94,10 +95,9 @@ def train(
                 inp = x_spikes[t] # grab the spikes existing at this point in time.
 
                 # calling the forward function of the model
-                spikes, new_states = model(inp, states, prev_out)
+                spikes, new_states = model(inp, states)
 
                 output_spikes.append(spikes)
-                prev_out = spikes   # pass to next timestep for lateral inhibition
                 states = new_states # update state for next timestep
 
             output_spikes = torch.stack(output_spikes)
@@ -145,46 +145,39 @@ def train(
 
 def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() else "cpu"):
     # --- Data ---
-    # test_data = datasets.MNIST(root="./data", train=False, download=True, 
-    #                             transform=transforms.Compose(
-    #                                 [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
-    #                                 )
-    #                             )
-    # test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
+    test_data = datasets.MNIST(root="./data", train=False, download=True, 
+                                transform=transforms.Compose(
+                                    [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
+                                    )
+                                )
+    test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
+    model.eval()  # set model to evaluation mode (disables dropout, etc.)
+    correct = 0
+    total = 0
 
-    # model.eval()  # set model to evaluation mode (disables dropout, etc.)
-    # correct = 0
-    # total = 0
-    ...
-    # with torch.no_grad():  # disable gradient computation for testing
-    #     for x, targets in test_loader:
-    #         x = x.to(device)
-    #         targets = targets.to(device)
-
-    #         x_spikes = latency_encode(x, T)
-
-    #         layer_sizes = [fc.out_features for fc in model.fc_layers]
-    #         states = [NeuronState(v=torch.zeros(x.shape[0], n, device=device)) for n in layer_sizes]
-    #         prev_out = None
-    #         output_spikes = []
-
-    #         for t in range(T):
-    #             inp = x_spikes[t]
-    #             spikes, new_states = model(inp, states, prev_out)
-    #             output_spikes.append(spikes)
-    #             prev_out = spikes
-    #             states = new_states
-
-    #         output_spikes = torch.stack(output_spikes)
-
-    #         never_spiked = (output_spikes.sum(dim=0) == 0)
-    #         times = torch.argmax(output_spikes, dim=0).float()
-    #         times[never_spiked] = float(T)
-    #         predicted = torch.argmin(times, dim=1)
-    #         correct += (predicted == targets).sum().item()
-    #         total += targets.size(0)
-
-    # print(f"Test Accuracy: {100 * correct / total:.1f}%")
+    with torch.no_grad():  # disable gradient computation for testing
+        for x, targets in test_loader:
+            x = x.to(device)
+            targets = targets.to(device)
+            x_spikes = model.interface.layers[0].latency_encode(x, T)
+            layer_sizes = [fc.out_features for fc in model.fc_layers]
+            states = [torch.zeros(x.shape[0], n, device=device) for n in layer_sizes]
+            prev_out = None
+            output_spikes = []
+            for t in range(T):
+                inp = x_spikes[t]
+                spikes, new_states = model(inp, states, prev_out)
+                output_spikes.append(spikes)
+                prev_out = spikes
+                states = new_states
+            output_spikes = torch.stack(output_spikes)
+            never_spiked = (output_spikes.sum(dim=0) == 0)
+            times = torch.argmax(output_spikes, dim=0).float()
+            times[never_spiked] = float(T)
+            predicted = torch.argmin(times, dim=1)
+            correct += (predicted == targets).sum().item()
+            total += targets.size(0)
+    print(f"Test Accuracy: {100 * correct / total:.1f}%")
 
 if __name__ == "__main__":
     model = train()

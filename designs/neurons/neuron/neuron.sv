@@ -8,7 +8,8 @@ module neuron
     parameter int BIAS,
     parameter int B_DEPTH
 )(
-    input logic CLK, RST,
+    input logic CLK, 
+    input logic RST,
     input logic [INPUT_C-1:0] sINs,
     input logic signed [B_DEPTH-1:0] WEIGHTS [0:INPUT_C-1],
     output logic sOUT

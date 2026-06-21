@@ -63,8 +63,12 @@ class HiddenLayer(_Layer):
                 name="hidden_layer"
             )
         
+        self.linear = self.interface.linear
+        self.neuron = self.interface.neuron
+        self.inhib = self.interface.inhibition
+        
     def forward(self, spikes: torch.Tensor, state: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        input_currents = self.interface.linear(spikes)
+        input_currents = self.linear(spikes)
         prev_spikes = self.prev_spikes
         if (
             prev_spikes is None
@@ -75,14 +79,10 @@ class HiddenLayer(_Layer):
             prev_spikes = torch.zeros_like(state)
             self.prev_spikes = prev_spikes
         
-        # Apply per-layer recurrent inhibition from previous timestep spikes.
-        state = state + prev_spikes @ self.interface.inhibition.T
+        state = state + prev_spikes @ self.inhib.T
+        
+        spikes, new_membrane_potential = self.neuron(input_currents, state)
 
-
-        # pass the input currents to the LIF layer, which will apply the LIF dynamics and return the new spikes and the new state of the neurons.
-        spikes, new_membrane_potential = self.interface.neuron(input_currents, state)
-
-        # Keep the recurrence state as a cache of spike values, not a growing autograd graph.
         self.prev_spikes = spikes.detach()
 
         return spikes, new_membrane_potential

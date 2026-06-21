@@ -74,7 +74,7 @@ class MaskedLinear(nn.Module):
         self.weights = nn.Parameter(
             torch.empty((out_features, in_features), **factory_kwargs)
         )
-        self.biases = nn.Parameter(torch.empty(out_features, in_features, **factory_kwargs))
+        self.biases = nn.Parameter(torch.empty(out_features, **factory_kwargs))
         self.reset_parameters()
 
     def reset_parameters(self):
@@ -87,8 +87,7 @@ class MaskedLinear(nn.Module):
 
     def forward(self, input):
         masked_weight = self.weights * self.mask.to(dtype=self.weights.dtype)
-        masked_bias = self.biases * self.mask.to(dtype=self.biases.dtype)
-        return F.linear(input, masked_weight, masked_bias)
+        return F.linear(input, masked_weight, self.biases)
 
     def extra_repr(self):
         return f"in_features={self.in_features}, out_features={self.out_features}, bias={self.biases is not None}"

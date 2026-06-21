@@ -2,23 +2,40 @@ from dataclasses import dataclass
 from logging import getLogger
 from pathlib import Path
 import re
+from json import dumps
+from deepdiff import DeepDiff
 
 logger = getLogger(__name__)
 
 PARAM_RE = re.compile(
-    r"parameter\s+([a-z_]+(?:\s+[a-z_]+)*)\s+(?:((?:\[.*?])+)\s+)?(\w+)"
+    r'parameter\s+'
+    r'(?P<type>int|integer|longint|shortint|byte|bit|logic|reg|real)?\s*'
+    r'(?P<size>(?:signed|unsigned)?(?:\s*\[[^\]]*\])*)\s*'
+    r'(?P<name>\w+)'
+    r'(?:\s+(?P<unpacked_size>\[[^\]]*\]))?\s*'
+    r'(?:=\s*(?P<value>[^,;\)\s]+))?'
+    r'\s*[,;)]?',
+    re.MULTILINE
 )
+
+
 IO_RE = re.compile(
-    r"(input|output)\s+([a-z_]+(?:\s+[a-z_]+)*)\s+(?:((?:\[.*?])+)\s+)?(\w+)"
+    r'(?P<io_type>input|output|inout)\s+'
+    r'(?P<size>(?:\w+)(?:\s+(?:signed|unsigned))?(?:\s*\[[^\]]*\])*)\s+'
+    r'(?P<name>\w+)'
+    r'(?:\s+(?P<unpacked_size>\[[^\]]*\]))?'
+    r'\s*[,;]?',
+    re.MULTILINE
 )
+
 
 @dataclass
 class SvParameter:
     type: str
     name: str
-    size: str = str()
-    unpacked_size: str = str()
-    value: str | int | None = None 
+    size: str = ""
+    unpacked_size: str = ""
+    value: str | int = ""
 
     def assemble(self):
         return f"parameter {self.type}{" "+self.size if self.size else ""} {self.name}{" "+self.unpacked_size if self.unpacked_size else ""} = {str(self.value)}"
@@ -53,7 +70,7 @@ class SvIO:
     name: str
     size: str
     unpacked_size: str = str()
-    value: str | None = None
+    value: str = ""
 
     def assemble(self):
         return f"{self.io_type} {self.size} {self.name}{" "+self.unpacked_size if self.unpacked_size else ""}"
@@ -65,8 +82,8 @@ class InterfaceMismatch(Exception):
     def __init__(self, expected_interface, actual_interface) -> None:
         msg = "Python Interface doesn't match SV Interface.\n"\
                 "Check your Python code against your System Verilog."
-        print(f"EXPECTED: {expected_interface}")
-        print(f"RECEIVED: {actual_interface}")
+        print(f"EXPECTED: {dumps(expected_interface, indent=4, default=str)}")
+        print(f"RECEIVED: {dumps(actual_interface, indent=4, default=str)}")
         super().__init__(msg)
 
 @dataclass
@@ -77,8 +94,8 @@ class _Interface:
     sv: Path | None
     
     def read_file(self):
-        sv_params: dict[str, SvParameter] = {}
-        sv_io: dict[str, SvIO] = {}
+        sv_params: list[SvParameter] = []
+        sv_io: list[SvIO] = []
         module_name: str = ""
 
         if self.sv:
@@ -87,18 +104,22 @@ class _Interface:
             for line in lines:
                 if "parameter" in line:
                     for p in re.finditer(PARAM_RE, line):
-                        sv_params[p.group(3)] = SvParameter(
-                            name=p.group(3), type=p.group(1), size=p.group(2), unpacked_size=p.group(4) if len(p.groups()) == 5 else ""
-                        )
+                        sv_params.append(SvParameter(
+                            name=p.group('name') or "",
+                            type=p.group('type') or "",
+                            size=p.group('size').strip() if p.group('size') else "",
+                            unpacked_size=p.group('unpacked_size') or "",
+                        ))
 
                 if "input" in line or "output" in line:
                     for io in re.finditer(IO_RE, line):
-                        sv_io[io.groups()[-1]] = SvIO(
-                            io_type=io.group(1),
-                            size=io.group(2),
-                            name=io.groups()[-1],
-                            unpacked_size=io.group(3),
-                            )
+                        sv_io.append(SvIO(
+                            io_type=io.group('io_type') or "",
+                            size=io.group('size').strip() if io.group('size') else "",
+                            name=io.group('name') or "",
+                            unpacked_size=io.group('unpacked_size') or "",
+                        ))
+
         return (module_name, sv_params, sv_io)
 
     def __post_init__(self):
@@ -106,7 +127,9 @@ class _Interface:
             (name, params, io) = self.read_file()
             actual_interface = [self.name, self.params, self.io]
             expected_interface = [name, params, io]
-            if actual_interface != expected_interface:
+            diff = DeepDiff(actual_interface, expected_interface)
+            if diff:
+                print(dumps(diff, indent=4, default=str))
                 raise InterfaceMismatch(expected_interface, actual_interface)
 
 

@@ -13,7 +13,7 @@ logger = getLogger(__name__)
 class _LayerInterface(_Interface):
     sv: Path | None
     sparsity: float
-    inhibition = False
+    inhibition: bool
     in_features: int
     neuron_count: int
     linear: Any
