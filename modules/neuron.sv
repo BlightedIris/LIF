@@ -9,7 +9,7 @@ module neuron
     parameter int B_DEPTH = 16,
     parameter logic signed [INPUT_C*B_DEPTH-1:0] WEIGHTS = {INPUT_C{B_DEPTH'(1)}}
 )(
-    input logic CLK, RST,
+    input logic clk, rst,
     input logic [INPUT_C-1:0] sINs,
     output logic sOUT
 );
@@ -17,7 +17,7 @@ module neuron
     localparam DECAY_SHIFT = $clog2(DECAY);
     localparam int POTENTIAL_WIDTH = $clog2(THRESH + 1) + 1;
 
-    logic [POTENTIAL_WIDTH:0] MEMBRANE_V;
+    logic [POTENTIAL_WIDTH:0] membrane_v;
     logic [POTENTIAL_WIDTH:0] decayed_voltage;
     logic [POTENTIAL_WIDTH:0] refractory_voltage;
     logic [POTENTIAL_WIDTH:0] base_voltage;
@@ -32,27 +32,34 @@ module neuron
         .W_Status(synaptic_current)
     );
 
-    assign sOUT = (MEMBRANE_V >= (POTENTIAL_WIDTH+1)'(THRESH));
-    assign decayed_voltage = MEMBRANE_V - ((MEMBRANE_V - (POTENTIAL_WIDTH+1)'(GATE)) >> DECAY_SHIFT) + (POTENTIAL_WIDTH+1)'(BIAS);
-    assign refractory_voltage = MEMBRANE_V + (((POTENTIAL_WIDTH+1)'(GATE) - MEMBRANE_V) >> REFRACTORY_PERIOD) + (POTENTIAL_WIDTH+1)'(BIAS);
-    assign base_voltage = (MEMBRANE_V < (POTENTIAL_WIDTH+1)'(GATE)) ? refractory_voltage : decayed_voltage;
+    assign sOUT = (membrane_v >= (POTENTIAL_WIDTH+1)'(THRESH));
+    assign decayed_voltage = membrane_v - ((membrane_v - (POTENTIAL_WIDTH+1)'(GATE)) >> DECAY_SHIFT) + (POTENTIAL_WIDTH+1)'(BIAS);
+    assign refractory_voltage = membrane_v + (((POTENTIAL_WIDTH+1)'(GATE) - membrane_v) >> REFRACTORY_PERIOD) + (POTENTIAL_WIDTH+1)'(BIAS);
+    assign base_voltage = (membrane_v < (POTENTIAL_WIDTH+1)'(GATE)) ? refractory_voltage : decayed_voltage;
     
-    always_ff @(posedge CLK) begin
+    always_ff @(posedge clk) begin
         logic signed [B_DEPTH-1:0] next_voltage;
 
-        // Decay is supposed to always occurr
-        if (RST || sOUT) begin
-            MEMBRANE_V <= '0;
+        if (rst) begin
+            membrane_v          <= '0;
+            decayed_voltage     <= '0;
+            refractory_voltage  <= '0;
+            base_voltage        <= '0;
+            synaptic_current    <= '0;
         end else begin
-                next_voltage = $signed(B_DEPTH'(base_voltage)) + $signed(synaptic_current);
-
-            // Clamp to [0, THRESH] so membrane potential never goes negative or wraps.
-            if (next_voltage < 0) begin
-                MEMBRANE_V <= '0;
-            end else if (next_voltage > B_DEPTH'(THRESH)) begin
-                MEMBRANE_V <= (POTENTIAL_WIDTH+1)'(THRESH);
+            // Decay is supposed to always occur
+            if (sOUT) begin
+                membrane_v <= '0;
             end else begin
-                MEMBRANE_V <= (POTENTIAL_WIDTH+1)'(next_voltage);
+                    next_voltage = $signed(B_DEPTH'(base_voltage)) + $signed(synaptic_current);
+                // Clamp to [0, THRESH] so membrane potential never goes negative or wraps.
+                if (next_voltage < 0) begin
+                    membrane_v <= '0;
+                end else if (next_voltage > B_DEPTH'(THRESH)) begin
+                    membrane_v <= (POTENTIAL_WIDTH+1)'(THRESH);
+                end else begin
+                    membrane_v <= (POTENTIAL_WIDTH+1)'(next_voltage);
+                end
             end
         end
 
