@@ -26,10 +26,10 @@ IO = [
 
 @dataclass
 class NeuronInterface(_NeuronInterface):
-    decay: nn.Parameter
-    gate: nn.Parameter
-    refractory_power: nn.Parameter
-    threshold: nn.Parameter
+    decay: torch.Tensor
+    gate: torch.Tensor
+    refractory_power: torch.Tensor
+    threshold: torch.Tensor
     params: list[SvParameter]
     io: list[SvIO]
     sv: Path | None
@@ -46,19 +46,19 @@ class Neuron(_Neuron):
                 
             self.interface = NeuronInterface(
                 name="neuron", 
-                decay=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
-                threshold=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
-                refractory_power=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
-                gate=nn.Parameter(torch.rand((kwargs["out_features"],), dtype=torch.float32)),
+                decay=torch.rand((kwargs["out_features"],), dtype=torch.float32),
+                threshold=torch.rand((kwargs["out_features"],), dtype=torch.float32),
+                refractory_power=torch.rand((kwargs["out_features"],), dtype=torch.float32),
+                gate=torch.rand((kwargs["out_features"],), dtype=torch.float32),
                 io = IO,
                 params= PARAMS,
                 sv=Path(__file__).parent/"neuron.sv"
             )
         
-        self.decay = self.interface.decay
-        self.gate = self.interface.gate
-        self.threshold = self.interface.threshold
-        self.refractory_power = self.interface.refractory_power
+        self.decay = nn.Parameter(self.interface.decay)
+        self.gate = nn.Parameter(self.interface.gate)
+        self.threshold = nn.Parameter(self.interface.threshold)
+        self.refractory_power = nn.Parameter(self.interface.refractory_power)
 
 
     def forward(

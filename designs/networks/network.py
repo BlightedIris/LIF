@@ -11,29 +11,6 @@ import torch.nn as nn
 
 IN_NEURONS = 784
 OUTPUT_C = 10
-LAYERS = [
-    InputLayer(
-        neuron_count=IN_NEURONS,
-        input_range=255,
-        inhibition=True
-    ),
-    HiddenLayer(
-        neuron_count=300,
-        sparsity=0.1,
-        in_features=IN_NEURONS
-    ),
-    HiddenLayer(
-        neuron_count=300,
-        sparsity=0.1,
-        in_features=300
-    ),
-    HiddenLayer(
-        neuron_count=10,
-        sparsity=0.1,
-        in_features=300,
-        inhibition=True
-    )
-]
 
 PARAMS = [
     SvParameter(type="int", name="IN_NEURONS", value=IN_NEURONS),
@@ -63,7 +40,29 @@ class Network(_Network):
                 sv = None,
                 io = IO,
                 params= PARAMS,
-                layers=LAYERS,
+                layers=[
+                    InputLayer(
+                        neuron_count=IN_NEURONS,
+                        input_range=255,
+                        inhibition=True
+                    ),
+                    HiddenLayer(
+                        neuron_count=300,
+                        sparsity=0.1,
+                        in_features=IN_NEURONS
+                    ),
+                    HiddenLayer(
+                        neuron_count=300,
+                        sparsity=0.1,
+                        in_features=300
+                    ),
+                    HiddenLayer(
+                        neuron_count=10,
+                        sparsity=0.1,
+                        in_features=300,
+                        inhibition=True
+                    )
+                ]
             )
         self.layers = nn.ModuleList(self.interface.layers)
 
