@@ -183,7 +183,7 @@ def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() e
     return 100 * correct / total
 
 if __name__ == "__main__":
-    training_samples = 10
+    training_samples = 50
     scaling_factor = 1
     for i in range(32):
         test_results = []
