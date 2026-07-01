@@ -16,8 +16,8 @@ PARAMS = SvParameters(
     ).parse()
 
 IO = [
-    SvIO(io_type="input", name="CLK", size="logic"),
-    SvIO(io_type="input", name="RST", size="logic"),
+    SvIO(io_type="input", name="clk", size="logic"),
+    SvIO(io_type="input", name="rst", size="logic"),
     SvIO(io_type="input", name="sINs", size="logic [INPUT_C-1:0]"),
     SvIO(io_type="input", name="WEIGHTS", size="logic signed [B_DEPTH-1:0]", unpacked_size="[0:INPUT_C-1]"),
     SvIO(io_type="output", name="sOUT", size="logic")
