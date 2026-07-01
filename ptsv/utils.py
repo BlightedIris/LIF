@@ -1,64 +1,97 @@
-from .classes.neuron_params import NeuronParams
-from scripts.network import Network, MaskedLinear
-from scripts.neuron import Neuron
-from typing import Union, cast
 import torch
-import torch.nn as nn
+from pathlib import Path
+import sys
+import importlib.util
+import inspect
+from logging import getLogger
+from ptsv.classes import SvIO, SvParameter
 
-def get_layer_neurons(model: Network, layer: int) -> list[NeuronParams]:
-    lif_layer = cast(Neuron, model.lif_layers[layer])
-    fc_layer = cast(Union[nn.Linear, MaskedLinear], model.fc_layers[layer])
-    inhibition_map = cast(torch.Tensor, model.W_inh[layer])
+logger = getLogger(__name__)
 
-    layer_size = lif_layer.threshold.shape[0]
 
-    mask = getattr(fc_layer, "mask", None)
-    neurons = []
-    for x in range(layer_size):
-        effective_weights = fc_layer.weight[x].detach()
-        if mask is not None:
-            effective_weights = effective_weights * mask[x]
+def make_module_header(name, parameters: list[SvParameter], io: list[SvIO]):
+    if parameters:
+        string = f"module {name} " + "#(\n"
+        for parameter in parameters[:-1]:
+            string += f"\t{parameter.assemble()},\n"
+        string += f"\t{parameters[-1].assemble()}\n)(\n"
+    else:
+        string = f"module {name}" + "(\n"
 
-        nz_idx = torch.nonzero(effective_weights != 0, as_tuple=False).flatten().tolist()
-        weight_values = [effective_weights[idx].item() for idx in nz_idx]
+    for i in io[:-1]:
+        string += f"\t{i.assemble()},\n"
+    string += f"\t{io[-1].assemble()}\n);\n"
 
-        bias_value = 0.0 if fc_layer.bias is None else fc_layer.bias[x].item()
-        # Mirror masked layer forward: if neuron has no active inputs, bias does not contribute.
-        if mask is not None and len(nz_idx) == 0:
-            bias_value = 0.0
+    return string
 
-        inhibition_row = inhibition_map[x].detach()
-        inh_idx = torch.nonzero(inhibition_row != 0, as_tuple=False).flatten().tolist()
-        inh_values = [inhibition_row[idx].item() for idx in inh_idx]
 
-        neurons.append(
-            NeuronParams(
-                decay=lif_layer.decay[x].item(),
-                gate=lif_layer.gate[x].item(),
-                threshold=lif_layer.threshold[x].item(),
-                refractory_power=lif_layer.refractory_power[x].item(),
-                weights={
-                    "indexes": nz_idx,
-                    "weights": weight_values,
-                },
-                inhibitions={
-                    "indexes": inh_idx,
-                    "weights": inh_values,
-                },
-                bias=bias_value,
-            )
+def export_model(model, export_dir: Path):
+    try:
+        location = inspect.getfile(model.__class__)
+    except TypeError:
+        module = sys.modules.get(model.__class__.__module__)
+        if not module:
+            raise ModuleNotFoundError(name=model.__class__, path=model.__class__.__module__)
+        location = module.__file__
+    
+    output_dict = {
+        "state_dict": model.state_dict(),
+        "class_name": model.__class__.__name__,
+        "location": location,
+        "init_props": vars(model.interface),
+    }
+
+    logger.debug(output_dict)
+
+    torch.save(output_dict, export_dir)
+
+
+def add_dataclasses_to_safe_globals(root: Path, path: Path | None = None):
+    if not path:
+        path = root
+    elif path and not str(path.absolute()).startswith(str(root.absolute())):
+        raise PermissionError(
+            "Attempted to add classes that are outside of the PTSV allowed root."
         )
-    return neurons
+    for module in path.iterdir():
+        if module.is_dir():
+            add_dataclasses_to_safe_globals(path=module, root=root)
+        elif module.suffix != ".py" or module.stem == "__init__":
+            continue
+        else:
+            relative = module.with_suffix("").relative_to(root.parent.parent)
+            dotted = ".".join(relative.parts)
+            mod = importlib.import_module(dotted)
 
-def get_neuron_data(neurons: list[NeuronParams]):
-    data_string = "'{\n"
+            for _, obj in inspect.getmembers(mod, inspect.isclass):
+                if obj.__module__ == mod.__name__:
+                    torch.serialization.add_safe_globals([obj])
+                    logger.debug(f"Added {obj} to safe globals.")
+
+
+def load_model(path):
+    root = Path(__file__).parent / "classes"
+    sys.path.insert(0, str(root.parent))
+    add_dataclasses_to_safe_globals(root=root)
+    data = torch.load(path, map_location="cpu", weights_only=False)
+
+    spec = importlib.util.spec_from_file_location(data["class_name"], data["location"])
+
+    if not spec:
+        raise Exception("Failed to import spec.\nModel Loading Failed.")
     
-    for i in range(len(neurons)):
-        neuron = neurons[i]
-        entry = neuron.sv_syntax(index=i, indent=4).rstrip()
-        if i != len(neurons)-1:
-            entry += ","
-        data_string += entry + "\n"
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[data["class_name"]] = module
     
-    data_string +="}\n"
-    return data_string
+    if not spec.loader:
+        raise Exception("Failed to import spec.\nModel Loading Failed.")
+    
+    spec.loader.exec_module(module)
+    cls = getattr(module, data["class_name"])
+    model = cls(**data["init_props"])
+    model.load_state_dict(data["state_dict"])
+    model.eval()
+
+    logger.debug(model)
+
+    return model

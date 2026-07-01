@@ -9,3 +9,12 @@ data/
 modules/generated/**
 modules/*/cpp/*
 modules/*/bin/*
+db/**
+output_files/**
+*.qpf
+*.qsf
+*.qws
+*.bak
+**/generated/**
+incremental_db/**
+*.pth

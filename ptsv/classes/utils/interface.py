@@ -1,0 +1,135 @@
+from dataclasses import dataclass
+from logging import getLogger
+from pathlib import Path
+import re
+from json import dumps
+from deepdiff import DeepDiff
+
+logger = getLogger(__name__)
+
+PARAM_RE = re.compile(
+    r'parameter\s+'
+    r'(?P<type>int|integer|longint|shortint|byte|bit|logic|reg|real)?\s*'
+    r'(?P<size>(?:signed|unsigned)?(?:\s*\[[^\]]*\])*)\s*'
+    r'(?P<name>\w+)'
+    r'(?:\s+(?P<unpacked_size>\[[^\]]*\]))?\s*'
+    r'(?:=\s*(?P<value>[^,;\)\s]+))?'
+    r'\s*[,;)]?',
+    re.MULTILINE
+)
+
+
+IO_RE = re.compile(
+    r'(?P<io_type>input|output|inout)\s+'
+    r'(?P<size>(?:\w+)(?:\s+(?:signed|unsigned))?(?:\s*\[[^\]]*\])*)\s+'
+    r'(?P<name>\w+)'
+    r'(?:\s+(?P<unpacked_size>\[[^\]]*\]))?'
+    r'\s*[,;]?',
+    re.MULTILINE
+)
+
+
+@dataclass
+class SvParameter:
+    type: str
+    name: str
+    size: str = ""
+    unpacked_size: str = ""
+    value: str | int = ""
+
+    def assemble(self):
+        return f"parameter {self.type}{" "+self.size if self.size else ""} {self.name}{" "+self.unpacked_size if self.unpacked_size else ""} = {str(self.value)}"
+
+    def match(self):
+        return f".{self.name}({self.value if self.value else self.name})"
+
+@dataclass
+class SvParameters:
+    type: list[str] | str = str()
+    name: list[str] | str = str()
+    size: list[str] | str = str()
+    unpacked_size: list[str] | str = str()
+    value: list[str] | str = str()
+
+    def parse(self):
+        params: list[SvParameter] = []
+        count = max([len(getattr(self, param)) for param in self.__dataclass_fields__ if isinstance(getattr(self, param), list)])
+        for i in range(count):
+            params.append(SvParameter(
+                type=self.type[i] if isinstance(self.type, list) else self.type,
+                name=self.name[i] if isinstance(self.name, list) else self.name,
+                size=self.size[i] if isinstance(self.size, list) else self.size,
+                unpacked_size=self.unpacked_size[i] if isinstance(self.unpacked_size, list) else self.unpacked_size,
+                value=self.value[i] if isinstance(self.value, list) else self.value
+            ))
+        return params
+
+@dataclass
+class SvIO:
+    io_type: str
+    name: str
+    size: str
+    unpacked_size: str = str()
+    value: str = ""
+
+    def assemble(self):
+        return f"{self.io_type} {self.size} {self.name}{" "+self.unpacked_size if self.unpacked_size else ""}"
+
+    def match(self):
+        return f".{self.name}({self.value if self.value else self.name})"
+
+class InterfaceMismatch(Exception):
+    def __init__(self, expected_interface, actual_interface) -> None:
+        msg = "Python Interface doesn't match SV Interface.\n"\
+                "Check your Python code against your System Verilog."
+        print(f"EXPECTED: {dumps(expected_interface, indent=4, default=str)}")
+        print(f"RECEIVED: {dumps(actual_interface, indent=4, default=str)}")
+        super().__init__(msg)
+
+@dataclass
+class _Interface:
+    name: str
+    io: list[SvIO]
+    params: list[SvParameter]
+    sv: Path | None
+    
+    def read_file(self):
+        sv_params: list[SvParameter] = []
+        sv_io: list[SvIO] = []
+        module_name: str = ""
+
+        if self.sv:
+            lines = open(self.sv).read().splitlines()
+            module_name = self.sv.stem
+            for line in lines:
+                if "parameter" in line:
+                    for p in re.finditer(PARAM_RE, line):
+                        sv_params.append(SvParameter(
+                            name=p.group('name') or "",
+                            type=p.group('type') or "",
+                            size=p.group('size').strip() if p.group('size') else "",
+                            unpacked_size=p.group('unpacked_size') or "",
+                        ))
+
+                if "input" in line or "output" in line:
+                    for io in re.finditer(IO_RE, line):
+                        sv_io.append(SvIO(
+                            io_type=io.group('io_type') or "",
+                            size=io.group('size').strip() if io.group('size') else "",
+                            name=io.group('name') or "",
+                            unpacked_size=io.group('unpacked_size') or "",
+                        ))
+
+        return (module_name, sv_params, sv_io)
+
+    def __post_init__(self):
+        if self.sv:
+            (name, params, io) = self.read_file()
+            actual_interface = [self.name, self.params, self.io]
+            expected_interface = [name, params, io]
+            diff = DeepDiff(actual_interface, expected_interface)
+            if diff:
+                print(dumps(diff, indent=4, default=str))
+                raise InterfaceMismatch(expected_interface, actual_interface)
+
+
