@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 from torchvision import datasets, transforms
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader 
 from designs import Network
 from pathlib import Path
 import ptsv
@@ -54,6 +54,7 @@ def train(
     batch_size: int = 64,
     learning_rate: float = 1e-3,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
+    scaling_factor = 1
 ):
     # --- Data ---
     train_data = datasets.MNIST(root="./data", train=True, download=True, 
@@ -134,14 +135,14 @@ def train(
         
         print(f"Epoch {epoch+1} complete | Avg loss: {total_loss / len(train_loader):.4f}")
 
-    # with torch.no_grad():
-    #     for layer in model.interface.layers:
-    #         layer.interface.linear.weights.data *= (layer.weight.data.abs() > prune_weight).float()
-    #         layer.interface.linear.biases.data   *= (layer.bias.data.abs() > prune_bias).float()
-    #         layer.interface.neuron.interface.gate.data *= ((layer.gate.data.abs()).floor()).float()
-    #         layer.interface.neuron.interface.threshold.data *= ((layer.threshold.data.abs()).floor()).float()
-    #         layer.interface.neuron.interface.decay.data *= ((layer.decay.data.abs()).floor()).float()
-    #         layer.interface.neuron.interface.refractory_power.data *= ((layer.refractory_power.data.abs()).floor()).float()
+    with torch.no_grad():
+        for layer in model.layers:
+            layer.linear.weights.data = (layer.linear.weights * scaling_factor).round()
+            layer.linear.biases.data = (layer.linear.biases * scaling_factor).round()
+            layer.neuron.gate.data = (layer.neuron.gate * scaling_factor).round()
+            layer.neuron.threshold.data = (layer.neuron.threshold * scaling_factor).round()
+            layer.neuron.decay.data = (layer.neuron.decay * scaling_factor).round()
+            layer.neuron.refractory_power.data = (layer.neuron.refractory_power * scaling_factor).round()
 
     return model
 
@@ -152,7 +153,7 @@ def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() e
                                     [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
                                     )
                                 )
-    test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
+    test_loader = DataLoader(test_data, batch_size=64, shuffle=True)
     model.eval()  # set model to evaluation mode (disables dropout, etc.)
     correct = 0
     total = 0
@@ -179,14 +180,30 @@ def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() e
             correct += (predicted == targets).sum().item()
             total += targets.size(0)
     print(f"Test Accuracy: {100 * correct / total:.1f}%")
+    return 100 * correct / total
 
 if __name__ == "__main__":
-    # model = train()
-    # ptsv.export_model(model, Path(__file__).parent / "mnist_snn.pth")
-    # test(model)
-    ptsv.compile(model_path=Path(__file__).parent / "mnist_snn.pth", 
-                 config=CompilerConfig(
-                    config_yaml=Path(__file__).parent / "demo.yaml",
-                    export_dir=Path(__file__).parent
-                )
-    )
+    training_samples = 10
+    scaling_factor = 1
+    for i in range(32):
+        test_results = []
+        print(f"------------- Scaling factor {2**i} -------------")
+        for j in range(training_samples):
+            print(f"Sample {j+1}")
+            model = train(scaling_factor=scaling_factor)
+            test_results.append(test(model))
+        
+        with open(Path(__file__).parent/"results.log", "a+") as f:
+            f.write(f"2**{i} => {sum(test_results)/len(test_results)}\n")
+        
+        scaling_factor *= 2
+        
+        
+        # ptsv.export_model(model, Path(__file__).parent / "mnist_snn.pth")
+
+        # ptsv.compile(model_path=Path(__file__).parent / "mnist_snn.pth", 
+        #              config=CompilerConfig(
+        #                 config_yaml=Path(__file__).parent / "demo.yaml",
+        #                 export_dir=Path(__file__).parent
+        #             )
+        # )
