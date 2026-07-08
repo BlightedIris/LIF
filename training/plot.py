@@ -13,7 +13,7 @@ for line in open(Path(__file__).parent / "results.log").readlines():
 x = np.arange(len(values))
 y = np.array(values)
 
-coeffs = np.polyfit(x, y, deg=1)  # deg=1 -> straight line
+coeffs = np.polyfit(x, y, deg=4)  # deg=1 -> straight line
 fit = np.poly1d(coeffs)
 
 plt.plot(x, y, 'o', label='data')

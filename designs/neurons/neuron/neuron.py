@@ -7,6 +7,7 @@ from logging import getLogger
 from ptsv.classes.primitives.neuron import _Neuron, _NeuronInterface
 from ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
 from ptsv.classes.utils.interface import InterfaceMismatch
+from random import random
 
 logger = getLogger(__name__)
 
@@ -43,7 +44,7 @@ class Neuron(_Neuron):
             if not isinstance(kwargs["out_features"],int) or not isinstance(kwargs["in_features"], int):
                 raise InterfaceMismatch("{\ninterface: NeuronInterface,\n in_features: int,\n out_features: int\n}",
                                   kwargs)
-                
+    
             self.interface = NeuronInterface(
                 name="neuron", 
                 decay=torch.rand((kwargs["out_features"],), dtype=torch.float32),
@@ -54,7 +55,7 @@ class Neuron(_Neuron):
                 params= PARAMS,
                 sv=Path(__file__).parent/"neuron.sv"
             )
-        
+
         self.decay = nn.Parameter(self.interface.decay)
         self.gate = nn.Parameter(self.interface.gate)
         self.threshold = nn.Parameter(self.interface.threshold)

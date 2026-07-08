@@ -87,30 +87,34 @@ class Network(_Network):
         weights_dir = export_dir / "weights"
         weights_dir.mkdir(parents=True, exist_ok=True)
 
-        with open(export_dir / (network_name+".sv"), "+w") as f:
-            header = make_module_header(
-                name=self.interface.name,
-                parameters=self.interface.params,
-                io=self.interface.io
-            )
+        # with open(export_dir / (network_name+".sv"), "+w") as f:
+        #     header = make_module_header(
+        #         name=self.interface.name,
+        #         parameters=self.interface.params,
+        #         io=self.interface.io
+        #     )
 
-            self.interface.layers[0].create_layer_file(
-                export_path=layers_dir
-            )
-            f.write(header+"\n")
-            f.write(
-                f"\tlogic [{self.interface.layers[0].linear.in_features - 1}:0] input_layer_outputs = '0;\n"
-            )
-            f.write(self.interface.layers[0].instantiate_layer())
-            f.write("\n")
-            i = 0
-            for i, layer in enumerate(self.interface.layers):
-                layer.create_weight_file(export_dir / "weights" / f"hidden_layer_{i}.hex")
-                layer.create_layer_file(
-                    export_path=export_dir / "layers" / f"hidden_layer_{i}.sv"
-                )
-                f.write(layer.instantiate_layer(layer_index=i))
-                f.write("\n")
+        #     self.interface.layers[0].create_layer_file(
+        #         export_path=layers_dir
+        #     )
+        #     f.write(header+"\n")
+        #     f.write(
+        #         f"\tlogic [{self.interface.layers[0].linear.in_features - 1}:0] input_layer_outputs = '0;\n"
+        #     )
+        #     f.write(self.interface.layers[0].instantiate_layer())
+        #     f.write("\n")
+        #     i = 0
+        #     for i, layer in enumerate(self.interface.layers):
+        #         layer.create_weight_file(export_dir / "weights" / f"hidden_layer_{i}.hex")
+        #         layer.create_layer_file(
+        #             export_path=export_dir / "layers" / f"hidden_layer_{i}.sv"
+        #         )
+        #         f.write(layer.instantiate_layer(layer_index=i))
+        #         f.write("\n")
 
-            f.write(f"\tassign sOUTs = layer_{i}_output;\n")
-            f.write("endmodule\n")
+        #     f.write(f"\tassign sOUTs = layer_{i}_output;\n")
+        #     f.write("endmodule\n")
+
+        for i, layer in enumerate(self.interface.layers):
+            layer.create_weight_file(export_path=Path(export_dir)/"weights"/f"layer_{i}.hex")
+            

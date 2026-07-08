@@ -183,27 +183,18 @@ def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() e
     return 100 * correct / total
 
 if __name__ == "__main__":
-    training_samples = 50
-    scaling_factor = 1
-    for i in range(32):
-        test_results = []
-        print(f"------------- Scaling factor {2**i} -------------")
-        for j in range(training_samples):
-            print(f"Sample {j+1}")
-            model = train(scaling_factor=scaling_factor)
-            test_results.append(test(model))
-        
-        with open(Path(__file__).parent/"results.log", "a+") as f:
-            f.write(f"2**{i} => {sum(test_results)/len(test_results)}\n")
-        
-        scaling_factor *= 2
-        
-        
-        # ptsv.export_model(model, Path(__file__).parent / "mnist_snn.pth")
+    training_samples = 1
+    scaling_factor = 24
 
-        # ptsv.compile(model_path=Path(__file__).parent / "mnist_snn.pth", 
-        #              config=CompilerConfig(
-        #                 config_yaml=Path(__file__).parent / "demo.yaml",
-        #                 export_dir=Path(__file__).parent
-        #             )
-        # )
+    model = train(scaling_factor=scaling_factor)
+
+    model.generate_network(export_dir=Path(__file__).parent, network_name="Network")
+        
+    # ptsv.export_model(model, Path(__file__).parent / "mnist_snn.pth")
+
+    # ptsv.compile(model_path=Path(__file__).parent / "mnist_snn.pth", 
+    #              config=CompilerConfig(
+    #                 config_yaml=Path(__file__).parent / "demo.yaml",
+    #                 export_dir=Path(__file__).parent
+    #             )
+    # )

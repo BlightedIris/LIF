@@ -84,10 +84,43 @@ class HiddenLayer(_Layer):
         self.prev_spikes = spikes.detach()
 
         return spikes, new_membrane_potential
-    
         
     def create_weight_file(self, export_path: Path) -> Any:
-        ...
+        # NOTE: assumes that the weights of the network have been turned into integers
+        
+        # BRAM packing in bits
+        # Address 1
+        # b_synapse_count = 12
+        # b_potential = 24
+        # Address 2 & 3
+        # b_gate = 18
+        # b_threshold = 18
+        # b_decay = 12
+        # b_refractory_period = 12
+        # b_bias = 12
+
+        with open(export_path, "w+") as f:
+            for neuron_idx in range(self.interface.neuron_count):
+                synapse_count = int(self.linear.weights[neuron_idx].count_nonzero().item())
+                decay = int(self.neuron.decay[neuron_idx].item())
+                refractory_period = int(self.neuron.refractory_power[neuron_idx].item())
+                bias = int(self.linear.biases[neuron_idx].sum().item())
+                gate = int(self.neuron.gate[neuron_idx].item())
+                threshold = int(self.neuron.gate[neuron_idx].item())
+                
+                address_1 = format(synapse_count, '012b') + format(0, '024b')
+                f.write(hex(int(address_1,2)) + "\n")
+
+                address_2 = (int(format(gate, "018b")) << 18) | int(format(threshold, "018b"), 2)
+                f.write(hex(address_2) + "\n")
+
+                address_3 = (int(format(bias, "012b")) << 24) | (int(format(decay, "012b"), 2) << 12) | int(format(refractory_period, "012b"), 2)
+                f.write(hex(address_3) + "\n")
+
+                for idx, weight in enumerate(self.linear.weights[neuron_idx]):
+                    if weight.item() != 0:
+                        weight_address = (int(format(int(weight.item()), "024b")) << 12 ) | int(format(idx, "012b"), 2)
+                        f.write(hex(weight_address)+"\n")
 
 
     def instantiate_layer(self, **kwargs) -> str:
@@ -96,5 +129,7 @@ class HiddenLayer(_Layer):
         for parameter in self.interface.params:
             string += parameter.match() + ""
         return string
+    
     def create_layer_file(self, export_path: Path) -> Any:
-        ...
+        with open(export_path, "w+") as f:
+            ...
