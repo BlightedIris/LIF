@@ -79,7 +79,7 @@ class Neuron(_Neuron):
         # Threshold is a surrogate gradient function
         spike = threshold(v_integrated - self.threshold, method="super", alpha=100.0)
 
-        v_new = v_integrated * (1.0 - spike)
+        v_new = v_integrated * (1.0 - self.threshold)
 
         return spike, v_new
 
