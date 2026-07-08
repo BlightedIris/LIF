@@ -1,7 +1,7 @@
 import torch
 from pathlib import Path
 from ptsv.classes.primitives import _NetworkInterface, _Network
-from ptsv import SvIO, SvParameter, make_module_header
+from ptsv import SvInput, SvOutput, SvParameter, make_module_header
 from dataclasses import dataclass
 
 from designs.layers.input_layer import InputLayer
@@ -19,10 +19,10 @@ PARAMS = [
 ]
 
 IO =[
-    SvIO(io_type="input", name="CLK", size="logic"),
-    SvIO(io_type="input", name="RST", size="logic"),
-    SvIO(io_type="input", name="DATA_IN", size="[$clog2(INPUT_VALUE_RANGE)+1:0]", unpacked_size="[0:IN_NEURONS]"),
-    SvIO(io_type="output", name="sOUTs", size=f"logic [{OUTPUT_C-1}:0]")
+    SvInput(name="CLK", size="logic"),
+    SvInput(name="RST", size="logic"),
+    SvInput(name="DATA_IN", size="[$clog2(INPUT_VALUE_RANGE)+1:0]", unpacked_size="[0:IN_NEURONS]"),
+    SvOutput(name="sOUTs", size=f"logic [{OUTPUT_C-1}:0]")
 ]
 
 @dataclass

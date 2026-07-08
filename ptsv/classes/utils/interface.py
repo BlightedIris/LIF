@@ -66,9 +66,9 @@ class SvParameters:
 
 @dataclass
 class SvIO:
-    io_type: str
-    name: str
-    size: str
+    io_type: str = ""
+    name: str = ""
+    size: str = ""
     unpacked_size: str = str()
     value: str = ""
 
@@ -77,6 +77,14 @@ class SvIO:
 
     def match(self):
         return f".{self.name}({self.value if self.value else self.name})"
+
+@dataclass
+class SvInput(SvIO):
+    io_type: str = "input" 
+
+@dataclass
+class SvOutput(SvIO):
+    io_type: str = "output" 
 
 class InterfaceMismatch(Exception):
     def __init__(self, expected_interface, actual_interface) -> None:
@@ -89,7 +97,7 @@ class InterfaceMismatch(Exception):
 @dataclass
 class _Interface:
     name: str
-    io: list[SvIO]
+    io: list[SvInput|SvOutput]
     params: list[SvParameter]
     sv: Path | None
     
@@ -113,12 +121,18 @@ class _Interface:
 
                 if "input" in line or "output" in line:
                     for io in re.finditer(IO_RE, line):
-                        sv_io.append(SvIO(
-                            io_type=io.group('io_type') or "",
+                        if io.group('io_type') == "input":
+                            sv_io.append(SvInput(
+                                size=io.group('size').strip() if io.group('size') else "",
+                                name=io.group('name') or "",
+                                unpacked_size=io.group('unpacked_size') or "",
+                            ))
+                        else:
+                            sv_io.append(SvOutput(
                             size=io.group('size').strip() if io.group('size') else "",
                             name=io.group('name') or "",
                             unpacked_size=io.group('unpacked_size') or "",
-                        ))
+                          ))
 
         return (module_name, sv_params, sv_io)
 

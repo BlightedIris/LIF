@@ -50,7 +50,5 @@ module decay_calc #(
             end
             valid <= 1;
         end
-        
     end
-
 endmodule

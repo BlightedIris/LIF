@@ -6,7 +6,7 @@ from typing import Any
 
 # Layer Design
 from ptsv.classes.primitives.layer import _Layer, _LayerInterface
-from ptsv import SvIO, SvParameter
+from ptsv import SvOutput, SvInput, SvParameter
 from .. neurons.neuron.neuron import Neuron
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 
@@ -17,10 +17,10 @@ PARAMS = [
 ]
 
 IO = [
-    SvIO("input", "CLK", "logic", value="CLK"),
-    SvIO("input", "RST", "logic", value="RST"),
-    SvIO("input", "sINs", "logic [IN_FEATURES:0]"),
-    SvIO("output", "sOUTs", "logic [N_NEURONS-1:0]")
+    SvInput(name="CLK", size="logic", value="CLK"),
+    SvInput(name="RST", size="logic", value="RST"),
+    SvInput(name="sINs", size="logic [IN_FEATURES:0]"),
+    SvOutput(name="sOUTs", size="logic [N_NEURONS-1:0]")
 ]
 
 

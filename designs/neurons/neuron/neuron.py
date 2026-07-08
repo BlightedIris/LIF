@@ -5,23 +5,34 @@ from pathlib import Path
 from dataclasses import dataclass
 from logging import getLogger
 from ptsv.classes.primitives.neuron import _Neuron, _NeuronInterface
-from ptsv.classes.utils.interface import SvIO, SvParameters, SvParameter
+from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters, SvParameter
 from ptsv.classes.utils.interface import InterfaceMismatch
-from random import random
 
 logger = getLogger(__name__)
 
 PARAMS = SvParameters(
         type="int",
-        name=["INPUT_C", "DECAY", "THRESH","REFRACTORY_PERIOD", "GATE", "BIAS", "B_DEPTH"],
+        name=["threshold_depth", 
+              "gate_depth", 
+              "decay_depth",
+              "refractory_power_depth", 
+              "potential_depth", 
+              "bias_depth"],
     ).parse()
 
 IO = [
-    SvIO(io_type="input", name="clk", size="logic"),
-    SvIO(io_type="input", name="rst", size="logic"),
-    SvIO(io_type="input", name="sINs", size="logic [INPUT_C-1:0]"),
-    SvIO(io_type="input", name="WEIGHTS", size="logic signed [B_DEPTH-1:0]", unpacked_size="[0:INPUT_C-1]"),
-    SvIO(io_type="output", name="sOUT", size="logic")
+    SvInput(name="clk", size="logic"),
+    SvInput(name="rst", size="logic"),
+    SvInput(name="en", size="logic"),
+    SvInput(name="sIN", size="logic [potential_depth-1:0]"),
+    SvInput(name="bias", size="logic [bias_depth-1:0]"),
+    SvInput(name="threshold", size="logic [threshold_depth-1:0]"),
+    SvInput(name="gate", size="logic [gate_depth-1:0]"),
+    SvInput(name="decay", size="logic [decay_depth-1:0]"),
+    SvInput(name="refractory_power", size="logic [refractory_power_depth-1:0]"),
+    SvOutput(name="final_potential", size="logic [potential_depth-1:0]"),
+    SvOutput(name="valid", size="logic"),
+    SvOutput(name="sOUT", size="logic")
 ]
 
 
@@ -32,7 +43,7 @@ class NeuronInterface(_NeuronInterface):
     refractory_power: torch.Tensor
     threshold: torch.Tensor
     params: list[SvParameter]
-    io: list[SvIO]
+    io: list[SvInput|SvOutput]
     sv: Path | None
 
 class Neuron(_Neuron):
@@ -46,14 +57,14 @@ class Neuron(_Neuron):
                                   kwargs)
     
             self.interface = NeuronInterface(
-                name="neuron", 
+                name="decay_calc", 
                 decay=torch.rand((kwargs["out_features"],), dtype=torch.float32),
                 threshold=torch.rand((kwargs["out_features"],), dtype=torch.float32),
                 refractory_power=torch.rand((kwargs["out_features"],), dtype=torch.float32),
                 gate=torch.rand((kwargs["out_features"],), dtype=torch.float32),
                 io = IO,
                 params= PARAMS,
-                sv=Path(__file__).parent/"neuron.sv"
+                sv=Path(__file__).parent/"decay_calc.sv"
             )
 
         self.decay = nn.Parameter(self.interface.decay)

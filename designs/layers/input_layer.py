@@ -4,16 +4,16 @@ from dataclasses import dataclass
 from ptsv.classes.primitives.layer import _LayerInterface, _Layer
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 from ..neurons.neuron.neuron import Neuron
-from ptsv.classes.utils.interface import SvIO, SvParameters
+from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters
 from pathlib import Path
 from typing import Any
 
 PARAMS = SvParameters(type="int", name=["N_NEURONS, INPUT_VALUE_RANGE"]).parse()
 IO = [
-    SvIO("input", "CLK", "logic", value="CLK"),
-    SvIO("input", "RST", "logic", value="RST"),
-    SvIO("input", "DATA_IN", "logic [7:0]", "[0:N_NEURONS]"),
-    SvIO("output", "sOUTs", "logic [N_NEURONS-1:0]")
+    SvInput(name="CLK", size="logic", value="CLK"),
+    SvInput(name="RST", size="logic", value="RST"),
+    SvInput(name="DATA_IN", size="logic [7:0]", unpacked_size="[0:N_NEURONS]"),
+    SvOutput(name="sOUTs", size="logic [N_NEURONS-1:0]")
     ]
 SPARSITY = 1
 

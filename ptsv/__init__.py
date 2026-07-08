@@ -6,9 +6,7 @@ from ptsv.utils import (
     )
 from ptsv.classes import (
     CompilerConfig,
-    SvIO,
-    SvParameter,
-    MaskedLinear
+    SvIO, SvInput, SvOutput, MaskedLinear, SvParameter
 )
 from ptsv.__main__ import main as compile
 
@@ -21,5 +19,7 @@ __all__ = [
     "SvParameter",
     "add_dataclasses_to_safe_globals",
     "make_module_header",
-    "MaskedLinear"
+    "MaskedLinear",
+    "SvInput",
+    "SvOutput"
 ]
