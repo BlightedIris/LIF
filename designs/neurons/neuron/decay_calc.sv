@@ -48,6 +48,7 @@ module decay_calc #(
             end else begin
                 membrane_v <= next_voltage;
             end
+            valid <= 1;
         end
         
     end
