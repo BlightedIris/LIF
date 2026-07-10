@@ -15,7 +15,7 @@ module weight_manager
     input  logic [ENT_W-1:0]            wt_data_in [RD_PER_CYC],
     input  logic [NRN_CNT-1:0]          spk_data_in,
 
-    output logic [ENT_W:0]              wt_data_out [RD_PER_CYC],
+    output logic [ENT_W:0]              wt_data_out [RD_PER_CYC]
 );
 
     //Ensure HD_W is a multiple of ENT_W
