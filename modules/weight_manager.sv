@@ -18,11 +18,11 @@ module weight_manager
     output logic [ENTRY_W:0]              weight_data_out [RD_PER_CYC]
 );
 
-    //Ensure HEAD_W is a multiple of ENT_W
-    if (HEAD_W % ENT_W != 0) begin : gen_check_mult $fatal(1, "Elaboration Error: HEAD_W (%0d) must be a multiple of ENT_W (%0d)", HEAD_W, ENT_W); end 
+    //Ensure HEAD_W is a multiple of ENTRY_W
+    if (HEAD_W % ENTRY_W != 0) begin : gen_check_mult $fatal(1, "Elaboration Error: HEAD_W (%0d) must be a multiple of ENTRY_W (%0d)", HEAD_W, ENTRY_W); end 
 
     //Pre-spike mask weight data
-    logic [ENT_W-1:0]       syn_data [RD_PER_CYC];  
+    logic [ENTRY_W-1:0]       syn_data [RD_PER_CYC];  
 
     //Counters
     logic [NRN_CNT_W-1:0]   write_data_cnt, read_cnt, write_potential_cnt;  //Count neurons when writing and reading synapse data, and writing potentials 
