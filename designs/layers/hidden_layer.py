@@ -116,17 +116,21 @@ class HiddenLayer(_Layer):
 
                 address_3 = (int(format(bias, "012b")) << 24) | (int(format(decay, "012b"), 2) << 12) | int(format(refractory_period, "012b"), 2)
                 f.write(hex(address_3) + "\n")
-
-                for idx, weight in enumerate(self.linear.weights[neuron_idx]):
-                    if weight.item() != 0:
-                        weight_address = (int(format(int(weight.item()), "024b")) << 12 ) | int(format(idx, "012b"), 2)
-                        f.write(hex(weight_address)+"\n")
+                # Pack two weights at a time into each address
+                nonzero_indices = self.linear.weights[neuron_idx].nonzero(as_tuple=True)
+                for i in range(0, len(nonzero_indices[0]), 2):
+                    weight1 = self.linear.weights[neuron_idx][nonzero_indices[0][i]].item() if i < len(nonzero_indices[0]) else 0
+                    weight2 = self.linear.weights[neuron_idx][nonzero_indices[0][i+1]].item() if i + 1 < len(nonzero_indices[0]) else 0
+                    packed_weight1 = (int(format(int(weight1), "08b"), 2) << 10) | int(format(i, "010b"), 2)
+                    packed_weight2 = (int(format(int(weight2), "08b"), 2) << 10) | int(format(i+1, "010b"), 2)
+                    weight_address = (int(format(packed_weight1, "018b"), 2) << 18) | int(format(packed_weight2, "018b"), 2)
+                    f.write(hex(weight_address) + "\n")
 
 
     def instantiate_layer(self, **kwargs) -> str:
         string =  f"\tlogic [{self.interface.neuron_count-1}:0] layer_{kwargs["layer_index"]}_output = '0;\n"
         string += f"\thidden_layer #(\n"
-        for parameter in self.interface.params:
+        for parameter in self.interface.params: 
             string += parameter.match() + ""
         return string
     
