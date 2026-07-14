@@ -15,7 +15,7 @@ module weight_manager
     input  logic                clk,
     input  logic                rst,
     input  logic [ENTRY_W-1:0]  syn_data_in, //[RD_PER_CYC],
-    input  logic [NRN_CNT-1:0]  spk_data_in,
+    input  logic [NRN_CNT_I-1:0]  spk_data_in,
 
     output logic [ENTRY_W-1:0]  syn_data_out //[RD_PER_CYC]
 );
@@ -30,10 +30,10 @@ module weight_manager
     logic [ENTRY_W-1:0]     syn_data; //[RD_PER_CYC];  
 
     //Counters
-    logic [NRN_CNT_W_O-1:0]   write_data_cnt, read_cnt, write_potential_cnt;  //Count neurons when writing and reading synapse data, and writing potentials 
+    logic [NRN_CNT_W_O-1:0]   nrn_cnt;  //Count neurons when writing and reading synapse data, and writing potentials 
     logic [NRN_CNT_W_O-1:0]   entry_cnt;                                        //Count synapses when inside a neuron
     logic [NRN_CNT_W_O-1:0]   entry_num;                                        //Stores the number of synapses in the current neuron
-    logic                   write_data_done, read_done, write_potential_done;                 //Indicates to the FSM and always_ff when the count is complete
+    logic                     write_data_done, read_done, write_potential_done;                 //Indicates to the FSM and always_ff when the count is complete
 
     //TODO: Remove hardcoded array size. Should be the number of synapses stored per entry
     logic [NRN_CNT_W_I-1:0]   spk_nrn_idx [0:1]; //Used to index the neuron associated with a spike
@@ -52,22 +52,20 @@ module weight_manager
         if (rst) begin
             state <= WR_DATA;
             syn_data_out            <= '0;
-            write_data_cnt          <= '0;
-            read_cnt                <= '0;
-            write_potential_cnt     <= '0;
+            nrn_cnt          <= '0;
             entry_cnt               <= '0;
             entry_num               <= SYN_CNT_W'(MAX_SYN_CNT-1);
         end else begin
             if (state == WR_DATA) begin
                 if (entry_cnt == entry_num) begin
-                    write_data_cnt  <= write_data_done ? '0 : write_data_cnt + 1'b1;
+                    nrn_cnt  <= write_data_done ? '0 : nrn_cnt + 1'b1;
                     entry_cnt       <= '0;
                 end else begin
                     
                 end
             end else if (state == RD_WEIGHT) begin
                 if (entry_cnt == entry_num) begin
-                    read_cnt <= read_done ? '0 : read_cnt + 1'b1;
+                    nrn_cnt <= read_done ? '0 : nrn_cnt + 1'b1;
                 end else begin
                     entry_cnt       <= entry_cnt + 1'b1;
                     if (entry_cnt == '0) begin
@@ -83,7 +81,7 @@ module weight_manager
                 end
             end else begin
                 if (entry_cnt == entry_num) begin
-                    write_potential_cnt <= write_potential_done ? '0 : write_potential_cnt + 1'b1;
+                    nrn_cnt <= write_potential_done ? '0 : nrn_cnt + 1'b1;
                 end else begin
                     entry_cnt <= entry_cnt + 1'b1;
                         //TODO BRAM inference and assignment
