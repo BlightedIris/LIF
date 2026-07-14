@@ -41,7 +41,8 @@ module decay_interface #(
         end else if (en) begin
             ready <= '1;
         end else if (ready) begin
-            count <= count + '1;
+            count <= count + '1; 
+            // Depends on packing structure. If that changes this will change as well!!! 
             if (count == 0) begin
                 membrane_potential <= entry[ENTRY_DEPTH-1: ENTRY_DEPTH-POTENTIAL_DEPTH-1];
                 connection_count <= entry[ENTRY_DEPTH-POTENTIAL_DEPTH-2:0];
