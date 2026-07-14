@@ -25,7 +25,7 @@ module weight_manager
     input  logic                    potential_wr_valid,   //Strobed by compute when a neuron finishes
     input  logic [ENTRY_W-1:0]      hdr_wr_data,    //Full updated header word from compute (count untouched, potential updated)
 
-    output logic [ENTRY_W-1:0]      syn_data_out    //[RD_PER_CYC]
+    output logic [ENTRY_W-1:0]      entry_data_out    //[RD_PER_CYC]
 );
 
     //Ensure HEAD_W is a multiple of ENTRY_W
@@ -40,7 +40,7 @@ module weight_manager
     initial if (INIT_FILE != "") $readmemh(INIT_FILE, ram);
 
     //Pre-spike mask weight data
-    logic [ENTRY_W-1:0]         syn_data; //[RD_PER_CYC];
+    logic [ENTRY_W-1:0]         entry_data; //[RD_PER_CYC];
 
     //Counters
     logic [NRN_CNT_W_O-1:0]     nrn_cnt;            //Count neurons when reading synapse data
@@ -49,27 +49,27 @@ module weight_manager
 
     //RAM addressing
     logic [ADDR_W-1:0]          ram_read_addr;      //Read address used for addressing the RAM
-    logic [ADDR_W-1:0]          ram_read_addr_r;    //Address of the word currently held on syn_data
+    logic [ADDR_W-1:0]          ram_read_addr_r;    //Address of the word currently held on entry_data
 
     logic [NRN_CNT_W_I-1:0]     spk_nrn_idx [0:1];  //Used to index the neuron associated with a spike
 
     //Stream state
     logic                       read_active;        //Signals when a read is active
-    logic                       read_valid;         //Signals syn_data holds a live word
+    logic                       read_valid;         //Signals entry_data holds a live word
     logic                       read_done;          //Indicates to the always_ff when the count is complete
-    logic                       header_beat;        //Flag to indicate the word on syn_data is a neuron header
+    logic                       header_beat;        //Flag to indicate the word on entry_data is a neuron header
     logic                       last_entry;         //Flag to indicate final entry in a neuron
     logic                       last_nrn;           //Flag to indicate final neuron in a layer
 
     //Header address queue - captures each header's address as it streams past, popped by compute's write-back
     logic [ADDR_W-1:0]          header_addr_queue [2**HQ_LOG2];
-    logic [HQ_LOG2:0]           hq_wr_pt, hq_rd_pt;
+    logic [HQ_LOG2:0]           hq_write_pt, hq_read_pt;
     logic                       header_queue_empty;
 
     //Control block
     always_ff @(posedge clk) begin
         if (rst) begin
-            syn_data_out    <= '0; nrn_cnt      <= '0; entry_cnt <= '0;
+            entry_data_out    <= '0; nrn_cnt      <= '0; entry_cnt <= '0;
             read_active     <= '0; read_valid   <= '0;
             entry_num       <= SYN_CNT_W'(MAX_SYN_CNT-1); //Sentinel - dead after the first header beat latches the real value
         end else begin
@@ -84,13 +84,13 @@ module weight_manager
                 if (last_entry) nrn_cnt <= read_done ? '0 : nrn_cnt + 1'b1;
 
                 if (header_beat) begin
-                    entry_num       <= syn_data[ENTRY_W-1 -: SYN_CNT_W]; //Takes SYN_CNT_W bits (12) down from the most significant bit of the header (synapse count and potential)
-                    syn_data_out    <= syn_data;
+                    entry_num       <= entry_data[ENTRY_W-1 -: SYN_CNT_W]; //Takes SYN_CNT_W bits (12) down from the most significant bit of the header (synapse count and potential)
+                    entry_data_out    <= entry_data;
                 end else if (entry_cnt <= 2) begin //For the next two entries (containing gate, threshold, bias, etc) pass it straight through to the neuron
-                    syn_data_out <= syn_data;
+                    entry_data_out <= entry_data;
                 end else begin
-                    syn_data_out[35:18] <= spk_data_in[spk_nrn_idx[1]] ? syn_data[35:18] : '0; //Uses spk_data_in as a mask to zero the input if a spike associated with a weight has not fired
-                    syn_data_out[17:0]  <= spk_data_in[spk_nrn_idx[0]] ? syn_data[17:0]  : '0;
+                    entry_data_out[35:18] <= spk_data_in[spk_nrn_idx[1]] ? entry_data[35:18] : '0; //Uses spk_data_in as a mask to zero the input if a spike associated with a weight has not fired
+                    entry_data_out[17:0]  <= spk_data_in[spk_nrn_idx[0]] ? entry_data[17:0]  : '0;
                 end
             end
         end
@@ -104,31 +104,31 @@ module weight_manager
 
     //Header address queue
     always_ff @(posedge clk) begin
-        if (rst) begin hq_wr_pt <= '0; hq_rd_pt <= '0; end
+        if (rst) begin hq_write_pt <= '0; hq_read_pt <= '0; end
         else begin
             if (header_beat) begin
-                header_addr_queue[hq_wr_pt[HQ_LOG2-1:0]] <= ram_read_addr_r;
-                hq_wr_pt <= hq_wr_pt + 1'b1;
+                header_addr_queue[hq_write_pt[HQ_LOG2-1:0]] <= ram_read_addr_r;
+                hq_write_pt <= hq_write_pt + 1'b1;
             end
-            if (potential_wr_valid) hq_rd_pt <= hq_rd_pt + 1'b1;
+            if (potential_wr_valid) hq_read_pt <= hq_read_pt + 1'b1;
         end
     end
 
     //RAM Read
-    always_ff @(posedge clk) syn_data <= ram[ram_read_addr];
+    always_ff @(posedge clk) entry_data <= ram[ram_read_addr];
 
     //RAM Write
     always_ff @(posedge clk)
-        if (potential_wr_valid) ram[header_addr_queue[hq_rd_pt[HQ_LOG2-1:0]]] <= hdr_wr_data;
+        if (potential_wr_valid) ram[header_addr_queue[hq_read_pt[HQ_LOG2-1:0]]] <= hdr_wr_data;
 
-    assign spk_nrn_idx[1] = syn_data[27:18];
-    assign spk_nrn_idx[0] = syn_data[9:0];
+    assign spk_nrn_idx[1] = entry_data[27:18];
+    assign spk_nrn_idx[0] = entry_data[9:0];
 
     assign header_beat        = read_valid && (entry_cnt == '0);
     assign last_entry         = read_valid && (entry_cnt == entry_num);
     assign last_nrn           = (nrn_cnt == NRN_CNT_W_O'(NRN_CNT_O-1));
     assign read_done          = last_entry && last_nrn;
 
-    assign header_queue_empty = (hq_wr_pt == hq_rd_pt);
+    assign header_queue_empty = (hq_write_pt == hq_read_pt);
 
 endmodule
