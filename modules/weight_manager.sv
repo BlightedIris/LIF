@@ -1,3 +1,7 @@
+//TODO: Include an output_valid output flag so the downstream doesn't have to hardcode this block's latency
+//TODO: Include an input_ready to confirm that the connections have finished being rewritten to RAM after a read pass
+//TODO: Write module spec
+
 module weight_manager
 #(
     parameter  int    RAM_DEPTH   = 16384,                              //Depth of the layer's weight RAM - packer emits the real value per layer
@@ -9,12 +13,12 @@ module weight_manager
     //parameter  int    RAM_CNT     = 2,                                  //Number of BRAM blocks used per neuron layer
     parameter  int    NRN_CNT_I   = 1000,                               //Number of neurons for the input layer (change to MAX_NRN_CNT for dynamic layer)
     parameter  int    NRN_CNT_O   = 1000,                               //Number of neurons for the output layer (change to MAX_NRN_CNT for dynamic layer)
-    parameter  int    MAX_SYN_CNT = 2048,                               //Maximum number of possible synapses. Sized so SYN_CNT_W == 12 (frozen by packing protocol)
+    parameter  int    MAX_SYN_CNT = 2048,                               //Maximum number of possible synapses. Sized so ENTRY_CNT_W == 12 (frozen by packing protocol)
     //localparam int RD_PER_CYC   = (HEAD_W/ENTRY_W)*HEAD_CNT*RAM_CNT,  //Synapse entry reads performed per cycle
     localparam int    ADDR_W      = $clog2(RAM_DEPTH),                  //Width of the RAM addresses
     localparam int    NRN_CNT_W_I = $clog2(NRN_CNT_I),                  //Width used to count through input neurons
     localparam int    NRN_CNT_W_O = $clog2(NRN_CNT_O),                  //Width used to count through output neurons
-    localparam int    SYN_CNT_W   = $clog2(MAX_SYN_CNT+3),              //Width used to count through synapses
+    localparam int    ENTRY_CNT_W   = $clog2(MAX_SYN_CNT/2+3),              //Width used to count through entries
     localparam int    HQ_LOG2     = 2                                   //log2 depth of the header address queue (4 headers in flight)
 )(
     input  logic                    clk,
@@ -32,7 +36,7 @@ module weight_manager
     if (HEAD_W % ENTRY_W != 0) begin : gen_check_mult $fatal(1, "Elaboration Error: HEAD_W (%0d) must be a multiple of ENTRY_W (%0d)", HEAD_W, ENTRY_W); end
 
     //Ensures neuron packing protocol is adhered to (static 12-bit header count field). Deprecate once dynamic packing implemented.
-    if (SYN_CNT_W != 12) begin : gen_check_prtcl $fatal(1, "Elaboration Error: SYN_CNT_W (%0d) must be 12", SYN_CNT_W); end
+    if (ENTRY_CNT_W != 12) begin : gen_check_prtcl $fatal(1, "Elaboration Error: ENTRY_CNT_W (%0d) must be 12", ENTRY_CNT_W); end
 
     //Layer weight RAM - initialised from the packer's hex, header words written back by compute
     (* ram_style = "block" *)
@@ -44,8 +48,8 @@ module weight_manager
 
     //Counters
     logic [NRN_CNT_W_O-1:0]     nrn_cnt;            //Count neurons when reading synapse data
-    logic [SYN_CNT_W-1:0]       entry_cnt;          //Count entries when inside a neuron
-    logic [SYN_CNT_W-1:0]       entry_num;          //Index of the final entry in the current neuron (packer stores total entries - 1)
+    logic [ENTRY_CNT_W-1:0]       entry_cnt;          //Count entries when inside a neuron
+    logic [ENTRY_CNT_W-1:0]       entry_num;          //Index of the final entry in the current neuron (packer stores total entries - 1)
 
     //RAM addressing
     logic [ADDR_W-1:0]          ram_read_addr;      //Read address used for addressing the RAM
@@ -71,26 +75,28 @@ module weight_manager
         if (rst) begin
             entry_data_out    <= '0; nrn_cnt      <= '0; entry_cnt <= '0;
             read_active     <= '0; read_valid   <= '0;
-            entry_num       <= SYN_CNT_W'(MAX_SYN_CNT-1); //Sentinel - dead after the first header beat latches the real value
+            entry_num       <= ENTRY_CNT_W'(MAX_SYN_CNT-1); //Not used after the first header beat latches the real value
         end else begin
             if (start_read && header_queue_empty) read_active <= 1'b1;
             else if (read_done)                   read_active <= 1'b0;
 
             read_valid      <= read_active && !read_done; //!read_done discards the one-word prefetch overrun
-            ram_read_addr_r <= ram_read_addr;
+            ram_read_addr_r <= ram_read_addr; //Delays address by one cycle as address read on cycle n produces data on cycle n+1. This register synchronises the addresss to the same cycle as the
 
             if (read_valid) begin
                 entry_cnt <= last_entry ? '0 : entry_cnt + 1'b1;
                 if (last_entry) nrn_cnt <= read_done ? '0 : nrn_cnt + 1'b1;
 
                 if (header_beat) begin
-                    entry_num       <= entry_data[ENTRY_W-1 -: SYN_CNT_W]; //Takes SYN_CNT_W bits (12) down from the most significant bit of the header (synapse count and potential)
+                    entry_num       <= entry_data[ENTRY_W-1 -: ENTRY_CNT_W];
                     entry_data_out    <= entry_data;
                 end else if (entry_cnt <= 2) begin //For the next two entries (containing gate, threshold, bias, etc) pass it straight through to the neuron
                     entry_data_out <= entry_data;
                 end else begin
-                    entry_data_out[35:18] <= spk_data_in[spk_nrn_idx[1]] ? entry_data[35:18] : '0; //Uses spk_data_in as a mask to zero the input if a spike associated with a weight has not fired
-                    entry_data_out[17:0]  <= spk_data_in[spk_nrn_idx[0]] ? entry_data[17:0]  : '0;
+                    entry_data_out[27:18] <= entry_data[27:18]; //Unaffected connection reassignment
+                    entry_data_out[9:0]   <= entry_data[9:0];   //Unaffected connection reassignment
+                    entry_data_out[35-:8] <= spk_data_in[spk_nrn_idx[1]] ? entry_data[35-:8] : '0; //Uses spk_data_in as a mask to zero the input if a spike associated with a weight has not fired
+                    entry_data_out[17-:8]  <= spk_data_in[spk_nrn_idx[0]] ? entry_data[17-:8]  : '0;
                 end
             end
         end
