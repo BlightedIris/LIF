@@ -1,3 +1,4 @@
+from typing import override
 import torch
 import torch.nn as nn
 from norse.torch.functional.threshold import threshold
@@ -72,7 +73,7 @@ class Neuron(_Neuron):
         self.threshold = nn.Parameter(self.interface.threshold)
         self.refractory_power = nn.Parameter(self.interface.refractory_power)
 
-
+    @override
     def forward(
         self, inp: torch.Tensor, state: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
