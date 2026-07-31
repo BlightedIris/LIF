@@ -18,3 +18,4 @@ output_files/**
 **/generated/**
 incremental_db/**
 *.pth
+**/weights/**

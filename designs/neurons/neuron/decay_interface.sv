@@ -13,6 +13,7 @@ module decay_interface #(
     input  logic                              en,
     input  logic                              clk,
     input  logic                              rst,
+    input  logic                              valid,
     input  logic [ENTRY_DEPTH-1:0]            entry,
     output logic [POTENTIAL_DEPTH-1:0]        membrane_potential,
     output logic [POTENTIAL_DEPTH-1:0]        weight_sum,
@@ -54,7 +55,7 @@ module decay_interface #(
             bias               <= '0;
             decay              <= '0;
             refractory_power   <= '0;
-        end else if (en) begin
+        end else if (en && valid) begin
             ready              <= '1;
             done               <= '0;
             count              <= '0;
