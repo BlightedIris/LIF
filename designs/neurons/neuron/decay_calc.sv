@@ -9,7 +9,6 @@ module decay_calc #(
     input logic clk,
     input logic rst,
     input logic en,
-    input logic valid,
     input logic [POTENTIAL_DEPTH-1:0] weight_in,
     input logic [BIAS_DEPTH-1:0] bias,
     input logic [THRESHOLD_DEPTH-1:0] threshold,
@@ -38,12 +37,12 @@ module decay_calc #(
     if (rst || !en) begin
       membrane_v      <= '0;
       valid_o         <= '0;
-    end else if (en && valid) begin
-      next_voltage <= base_voltage + membrane_v;
+    end else if (en) begin
+      membrane_v <= base_voltage + weight_in;
       if (next_voltage < 0) begin
-        membrane_v <= membrane_v - threshold;
+        membrane_v <= '0;
       end else if (next_voltage > threshold) begin
-        membrane_v <= threshold;
+        membrane_v <= membrane_v - threshold;
       end else begin
         membrane_v <= next_voltage;
       end
