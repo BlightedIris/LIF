@@ -83,6 +83,8 @@ module decay_calt_tb;
         en = 1;
         weight_in = 1000;
         tick(2);
+    
+    
         valid = 0;
         tick(10);
 
