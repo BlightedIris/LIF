@@ -11,7 +11,8 @@ module decay_proto #(
     parameter int INDEX_DEPTH,
     parameter int PREV_LAYER_NEURON_COUNT
 ) (
-    input  logic                               en,
+    input  logic                               start,
+    input  logic                               ack,
     input  logic                               clk,
     input  logic                               rst,
     input  logic [PREV_LAYER_NEURON_COUNT-1:0] sINs,
@@ -23,29 +24,31 @@ module decay_proto #(
     output logic [ REFRACTORY_POWER_DEPTH-1:0] refractory_power,
     output logic [             BIAS_DEPTH-1:0] bias,
     output logic [        THRESHOLD_DEPTH-1:0] threshold,
-    output logic                               done, store, ready
+    output logic                               done, store
 );
   // Protocol contract:
-  //   en pulse (1 cycle) arms the loader and clears previous state.
-  //   While ready, one entry is consumed per cycle:
+  //   start is level-driven by the parent: held high while it keeps
+  //   streaming words on `entry`, dropped once `done` is observed.
+  //   While start, one entry is consumed per cycle:
   //     count 0        : { membrane_potential, pad, connection_count }
   //     count 1        : { gate, pad, threshold }
   //     count 2        : { bias, decay, refractory_power }
   //     count 3..N+2   : { weight, index, weight, index }
   //   where N = connection_count = number of weight ENTRIES (2 weights each).
-  //   done asserts the cycle after the last weight entry and holds until
-  //   the next en pulse or rst. connection_count must be >= 1.
+  //   done asserts the cycle after the last weight entry and holds, with
+  //   all outputs stable, until the parent pulses ack to say it captured
+  //   the record; the module then clears done/count/current_weight_sum so
+  //   the next start pulse begins a fresh record. rst clears everything.
+  //   connection_count must be >= 1.
   //
   // count must reach connection_count + 2, so one bit wider than
   // CONNECTION_DEPTH covers the full range.
   logic [  CONNECTION_DEPTH:0] count;
   logic [CONNECTION_DEPTH-1:0] connection_count;
   logic [ POTENTIAL_DEPTH-1:0] current_weight_sum;
-  logic                        ready;
 
   always_ff @(posedge clk) begin
     if (rst) begin
-      ready              <= '0;
       done               <= '0;
       count              <= '0;
       connection_count   <= '0;
@@ -58,14 +61,17 @@ module decay_proto #(
       refractory_power   <= '0;
       store    <= '0;
 
-    end else if (en) begin
-      ready              <= '1;
-      done               <= '0;
-      count              <= '0;
-      current_weight_sum <= '0;
-      store    <= '0;
+    end else if (done) begin
+      // Hold the finished record (done + all decoded outputs) until the
+      // parent acks having captured it, then clear for the next record.
+      if (ack) begin
+        done               <= '0;
+        count              <= '0;
+        connection_count   <= '0;
+        current_weight_sum <= '0;
+      end
 
-    end else if (ready) begin
+    end else if (start) begin
       count <= count + 1'b1;
       // Depends on packing structure. If that changes this will change as well!!!
       if (count == 0) begin
@@ -89,7 +95,6 @@ module decay_proto #(
                     + (entry[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1 -: WEIGHT_DEPTH]
                     && sINs[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1 -: ENTRY_DEPTH]);
         if (count >= connection_count/2+connection_count%2) begin
-          ready <= '0;
           done  <= '1;
         end
       end
