@@ -11,16 +11,16 @@ module fifo_ptr #(
     output logic full,
     output logic empty
 );
-  logic last_read = '0;
+  logic last_read;
 
-  assign full  = (write_ptr - 1 == read_ptr) && !last_read;
+  assign full  = (write_ptr == read_ptr) && !last_read;
   assign empty = (write_ptr == read_ptr) && last_read;
 
   always_ff @(posedge clk) begin
     if (rst) begin
       write_ptr <= '0;
       read_ptr  <= '0;
-      last_read <= '0;
+      last_read <= '1;
     end else begin
       if (push && !full) begin
         write_ptr <= write_ptr + 1;
