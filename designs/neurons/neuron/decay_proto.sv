@@ -24,7 +24,8 @@ module decay_proto #(
     output logic [ REFRACTORY_POWER_DEPTH-1:0] refractory_power,
     output logic [             BIAS_DEPTH-1:0] bias,
     output logic [        THRESHOLD_DEPTH-1:0] threshold,
-    output logic                               done, store
+    output logic                               done,
+    store
 );
   // Protocol contract:
   //   start is level-driven by the parent: held high while it keeps
@@ -43,9 +44,9 @@ module decay_proto #(
   //
   // count must reach connection_count + 2, so one bit wider than
   // CONNECTION_DEPTH covers the full range.
-  logic [  CONNECTION_DEPTH:0] count;
-  logic [CONNECTION_DEPTH-1:0] connection_count;
-  logic [ POTENTIAL_DEPTH-1:0] current_weight_sum;
+  logic [  CONNECTION_DEPTH:0] count /*verilator public*/;
+  logic [CONNECTION_DEPTH-1:0] connection_count /*verilator public*/;
+  logic [ POTENTIAL_DEPTH-1:0] current_weight_sum /*verilator public*/;
 
   always_ff @(posedge clk) begin
     if (rst) begin
@@ -59,7 +60,7 @@ module decay_proto #(
       bias               <= '0;
       decay              <= '0;
       refractory_power   <= '0;
-      store    <= '0;
+      store              <= '0;
 
     end else if (done) begin
       // Hold the finished record (done + all decoded outputs) until the
@@ -71,31 +72,34 @@ module decay_proto #(
         current_weight_sum <= '0;
       end
 
-    end else if (start) begin
+    end else if (start && !done) begin
       count <= count + 1'b1;
       // Depends on packing structure. If that changes this will change as well!!!
       if (count == 0) begin
         membrane_potential <= entry[ENTRY_DEPTH-1-:POTENTIAL_DEPTH];
-        connection_count   <= entry[CONNECTION_DEPTH-1:0];
-        store   <= 1;
+        connection_count <= entry[CONNECTION_DEPTH-1:0];
+        store <= 1;
       end else if (count == 1) begin
         gate      <= entry[ENTRY_DEPTH-1-:GATE_DEPTH];
         threshold <= entry[THRESHOLD_DEPTH-1:0];
+        store     <= 0;
       end else if (count == 2) begin
         bias             <= entry[ENTRY_DEPTH-1-:BIAS_DEPTH];
         decay            <= entry[ENTRY_DEPTH-BIAS_DEPTH-1-:DECAY_DEPTH];
         refractory_power <= entry[REFRACTORY_POWER_DEPTH-1:0];
-        store  <= '0;
+        store            <= '0;
       end else begin
         // Entry layout (MSB first): weight, index, weight, index.
-        store    <= '0;
+        store <= '0;
+        // TODO: Arrange expression in a way that doesn't raise warnings...
+        // It is fine to trust the logic in this though
         current_weight_sum <= current_weight_sum
-                    + (entry[ENTRY_DEPTH-1 -: WEIGHT_DEPTH]
-                    && sINs[entry[ENTRY_DEPTH-WEIGHT_DEPTH-1 -: ENTRY_DEPTH]])
-                    + (entry[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1 -: WEIGHT_DEPTH]
-                    && sINs[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1 -: ENTRY_DEPTH]);
-        if (count >= connection_count/2+connection_count%2) begin
-          done  <= '1;
+                    + (sINs[entry[ENTRY_DEPTH-WEIGHT_DEPTH-1 -: INDEX_DEPTH]] ?
+                       entry[ENTRY_DEPTH-1 -: WEIGHT_DEPTH] : 0)
+                    + (sINs[entry[INDEX_DEPTH-1 -: INDEX_DEPTH]] ?
+                       entry[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1 -: WEIGHT_DEPTH] : 0);
+        if (count >= connection_count / 2 + connection_count % 2 + 2) begin
+          done <= '1;
         end
       end
     end

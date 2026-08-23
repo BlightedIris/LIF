@@ -1,10 +1,8 @@
 #include "cpp/Vfifo_ptr.h"
-#include "cpp/vlt/include/verilatedos.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-
-static vluint64_t sim_time = 0;
+#include <stdio.h>
 
 void print_result(int result) {
 	if (!result) {
@@ -233,23 +231,28 @@ void result_handle(int *tests_passed, int *tests_failed, int result) {
 int main(int argc, char **argv) {
 	VerilatedContext context;
 	context.commandArgs(argc, argv);
-
+	int depth = 0;
+	for (int i = 0; i < argc; i++) {
+		if (arg[i].starts_with("-GDEPTH=")) {
+			std::string value = arg[i].substr(8);
+			int depth = std::stoi(value);
+		}
+	}
 	int *tests_passed = 0;
 	int *tests_failed = 0;
 
 	Vfifo_ptr *dut = new Vfifo_ptr(&context);
 	printf("=== Testing reset ===\n");
 	int result = test_reset(dut);
-	result_handle(tests_passed, tests_failed, result);	
+	result_handle(tests_passed, tests_failed, result);
 
 	printf("=== Testing push ===\n");
-	result = test_push(dut, 4);
-	result_handle(tests_passed, tests_failed, result);	
-
+	result = test_push(dut, depth);
+	result_handle(tests_passed, tests_failed, result);
 
 	printf("=== Testing pop ===\n");
-	result = test_pop(dut, 4);
-	result_handle(tests_passed, tests_failed, result);	
-	
+	result = test_pop(dut, depth);
+	result_handle(tests_passed, tests_failed, result);
+
 	return 0;
 }

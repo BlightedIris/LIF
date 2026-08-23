@@ -1,0 +1,25 @@
+$MODULE_NAME = "decay_proto"
+$MODULE_DIR = "designs/neurons/neuron"
+$MODULE_FILE = "$MODULE_DIR/$MODULE_NAME.sv"
+$TEST_DIR = "$MODULE_DIR/test/$MODULE_NAME"
+$CPP_DIR = "$TEST_DIR/cpp"
+$TEST_BENCH = "$TEST_DIR/tb.cpp"
+
+$PARAMS = @(
+    "-GENTRY_DEPTH=36"
+    "-GPOTENTIAL_DEPTH=24"
+    "-GGATE_DEPTH=18"
+    "-GDECAY_DEPTH=12"
+    "-GREFRACTORY_POWER_DEPTH=12"
+    "-GBIAS_DEPTH=12"
+    "-GTHRESHOLD_DEPTH=18"
+    "-GCONNECTION_DEPTH=12"
+    "-GWEIGHT_DEPTH=8"
+    "-GINDEX_DEPTH=10"
+    "-GPREV_LAYER_NEURON_COUNT=6"
+)
+
+verilator --cc -Wall -Wno-fatal @PARAMS $MODULE_FILE
+verilator --cc --exe --build -Wall -Wno-fatal @PARAMS -Mdir $CPP_DIR $MODULE_FILE $TEST_BENCH
+
+wsl "$CPP_DIR/V$MODULE_NAME"
