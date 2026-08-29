@@ -1,17 +1,15 @@
+from collections.abc import Callable
 from dataclasses import dataclass
-from math import ceil, floor, log2
+from math import ceil, floor
 from pathlib import Path
 from typing import Any
 
-from numpy import core
 import torch
-from torch.jit import interface
-import torch.nn as nn
+from torch import nn
 
 from ptsv import SvInput, SvOutput, SvParameter
 
 # Layer Design
-from ptsv.classes.primitives import neuron
 from ptsv.classes.primitives.layer import _Layer, _LayerInterface
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 
@@ -33,13 +31,13 @@ IO = [
 
 @dataclass
 class DecayProto:
-    ENTRY_DEPTH: int | callable
-    POTENTIAL_DEPTH: int | callable
-    GATE_DEPTH: int | callable
-    DECAY_DEPTH: int | callable
-    REFRACTORY_POWER_DEPTH: int | callable
-    BIAS_DEPTH: int | callable
-    THRESHOLD_DEPTH: int | callable
+    ENTRY_DEPTH: int | Callable
+    POTENTIAL_DEPTH: int | Callable
+    GATE_DEPTH: int | Callable
+    DECAY_DEPTH: int | Callable
+    REFRACTORY_POWER_DEPTH: int | Callable
+    BIAS_DEPTH: int | Callable
+    THRESHOLD_DEPTH: int | Callable
 
 
 @dataclass
@@ -57,10 +55,10 @@ class HiddenLayer(_Layer):
         if isinstance(kwargs.get("interface"), HiddenLayerInterface):
             self.interface = kwargs["interface"]
         else:
-            neuron_count: int = kwargs.get("neuron_count")
-            sparsity: float = kwargs.get("sparsity")
-            in_features: int = kwargs.get("in_features")
-            inhibition: bool = kwargs.get("inhibition")
+            neuron_count: int = kwargs["neuron_count"]
+            sparsity: float = kwargs["sparsity"]
+            in_features: int = kwargs["in_features"]
+            inhibition: bool = kwargs["inhibition"]
 
             self.inhib = nn.Parameter(
                 torch.zeros(neuron_count, neuron_count), requires_grad=False
@@ -305,8 +303,9 @@ module layer_{layer_index} #(
         end
     end
 
-    {self.generate_cores(core_count, weights, layer_index)}
-
+    {self.generate_cores(core_count, weights, layer_index)};
 
 endmodule
 """
+        f.write(string)
+        return
