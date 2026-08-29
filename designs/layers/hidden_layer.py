@@ -11,6 +11,7 @@ import torch.nn as nn
 from ptsv import SvInput, SvOutput, SvParameter
 
 # Layer Design
+from ptsv.classes.primitives import neuron
 from ptsv.classes.primitives.layer import _Layer, _LayerInterface
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 
@@ -189,21 +190,25 @@ class HiddenLayer(_Layer):
         return string
 
     def generate_cores(self, core_count: int, weights: Path, layer_index: int):
-    # TODO: Dynamic weight packing should obbey this:
-    # .CONNECTION_DEPTH({ceil(log2(self.linear.weights.nonzero()))}),
-    # .WEIGHT_DEPTH({ceil(log2(self.linear.weights.max()))}),
-    # .INDEX_DEPTH({ceil(log2(self.linear.weights.nonzero()))}),
-    # .ENTRY_DEPTH(WEIGHT_DEPTH+INDEX_DEPTH)
-    # And then the module should surf the addresses taking this into account
-    # For now we will use hardcoded values...
+        # TODO: Dynamic weight packing should obbey this:
+        # .CONNECTION_DEPTH({ceil(log2(self.linear.weights.nonzero()))}),
+        # .WEIGHT_DEPTH({ceil(log2(self.linear.weights.max()))}),
+        # .INDEX_DEPTH({ceil(log2(self.linear.weights.nonzero()))}),
+        # .ENTRY_DEPTH(WEIGHT_DEPTH+INDEX_DEPTH)
+        # And then the module should surf the addresses taking this into account
+        # For now we will use hardcoded values...
         string = ""
         for i in range(core_count):
             weight_path = weights / Path(f"layer_{layer_index}") / Path(f"core_{i}.hex")
             neurons_processed = 0
             with open(weight_path) as f:
                 addr_count = f.read().splitlines()
-                neuron_count = floor(self.linear.out_features / core_count) if i + 1 < core_count else floor(self.linear.out_features / core_count) + ceil(self.linear.out_features % core_count)
-                neurons_processed += neuron_count
+                neuron_count = (
+                    floor(self.linear.out_features / core_count)
+                    if i + 1 < core_count
+                    else floor(self.linear.out_features / core_count)
+                    + ceil(self.linear.out_features % core_count)
+                )
                 string += f"""
 neuron_calc #(
     .PREV_LAYER_NEURON_COUNT({self.linear.in_features + self.interface.inhibition * self.linear.out_features}),
@@ -225,15 +230,21 @@ neuron_calc #(
 ) core_{i + 1} (
     .clk(clk),
     .rst(global_neuron_calc_reset),
-    .sINs({'sINS' if not self.interface.inhibition else '{sINs,' + f'core_{i}.sOUTs' + '}'}),
-    .
+    .sINs({"sINS" if not self.interface.inhibition else "{sINs," + f"core_{i}.sOUTs" + "}"}),
+    .sOUTs(sOUTs[{neuron_count + neurons_processed}-1:{neurons_processed}),
+    .ready(ready_states[{i}])
 );
 """
 
+            neurons_processed += neuron_count
         return string
 
     def create_layer_file(
-        self, export_path: Path = Path(), layer_index: int = 0, core_count=1, weights: Path = Path()
+        self,
+        export_path: Path = Path(),
+        layer_index: int = 0,
+        core_count=1,
+        weights: Path = Path(),
     ) -> Any:
         with open(export_path, "w+") as f:
             string = f"""
@@ -241,6 +252,7 @@ module layer_{layer_index} #(
     parameter int INHIBITION = {int(self.interface.inhibition)},
     parameter int PREV_LAYER_NEURON_COUNT = {self.linear.in_features},
     parameter int NEURON_COUNT = {self.linear.out_features},
+    parameter int SPIKE_COUNT = PREV_LAYER_NEURON_COUNT + INHIBITION*NEURON_COUNT-1:0,
 
     // decay interface
     parameter int ENTRY_DEPTH = {self.interface.decay_proto.ENTRY_DEPTH},
@@ -265,18 +277,29 @@ module layer_{layer_index} #(
     output logic [NEURON_COUNT-1:0] sOUTs,
     output logic ready
 );
+    logic [CoreCountDepth-1:0] ready_states = '0;
     logic global_neuron_calc_reset = '0;
-    logic [PREV_LAYER_NEURON_COUNT+ INHIBITION*NEURON_COUNT-1:0] spikes= '0;
+    logic [NEURON_COUNT-1:0] spikes_out = '0;
+    logic [SPIKE_COUNT-1:0] spikes = '0;
     logic [NEURON_COUNT/CORE_COUNT + NEURON_COUNT%CORE_COUNT:0] neurons_per_core;
+    assign ready = &ready_states;
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            ready <= '1;
             sOUTs <= '0;
             global_neuron_count_reset <= 1;
+            spikes <= '0;
         end else if (start && ready) begin
-            ready <= 0;
             global_neuron_count_reset <= 1;
+            if (INHIBITION) begin
+                spikes[SPIKE_COUNT -: PREV_LAYER_NEURONS] <= sINs;
+            end else begin
+                spikes <= sINs;
+            end
+        else if (ready) begin
+            if (INHIBITION) begin
+                spikes[0 +: NEURON_COUNT] <= sOUTs;
+            end
         end else begin
             global_neuron_count_reset <= 0;
         end

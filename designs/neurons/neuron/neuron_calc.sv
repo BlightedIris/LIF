@@ -119,7 +119,7 @@ module neuron_calc #(
     end
   end
 
-  ram #(
+  bram #(
       .ADDR_COUNT(ADDR_COUNT),
       .ADDR_WIDTH(ADDR_WIDTH),
       .INIT_DATA (INIT_DATA)
