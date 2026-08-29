@@ -1,11 +1,13 @@
+from abc import abstractmethod
 from dataclasses import dataclass
 from logging import getLogger
-import torch
-from torch import nn as nn
-from abc import abstractmethod
 from pathlib import Path
-from ptsv.classes.utils.interface import _Interface
 from typing import Any
+
+import torch
+from torch import nn
+
+from ..utils.interface import _Interface
 
 logger = getLogger(__name__)
 
