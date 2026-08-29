@@ -1,13 +1,13 @@
-import torch
-from pathlib import Path
-from ptsv.classes.primitives import _NetworkInterface, _Network
-from ptsv import SvInput, SvOutput, SvParameter, make_module_header
 from dataclasses import dataclass
+from pathlib import Path
 
-from designs.layers.input_layer import InputLayer
+import torch
+from torch import nn
+
 from designs.layers.hidden_layer import HiddenLayer
-import torch.nn as nn
-
+from designs.layers.input_layer import InputLayer
+from ptsv import SvInput, SvOutput, SvParameter
+from ptsv.classes.primitives import _Network, _NetworkInterface
 
 IN_NEURONS = 784
 OUTPUT_C = 10
@@ -15,19 +15,24 @@ OUTPUT_C = 10
 PARAMS = [
     SvParameter(type="int", name="IN_NEURONS", value=IN_NEURONS),
     SvParameter(type="int", name="INPUT_VALUE_RANGE", value=255),
-    SvParameter(type="int", name="OUTPUT_C", value=OUTPUT_C)
+    SvParameter(type="int", name="OUTPUT_C", value=OUTPUT_C),
 ]
 
-IO =[
+IO = [
     SvInput(name="CLK", size="logic"),
     SvInput(name="RST", size="logic"),
-    SvInput(name="DATA_IN", size="[$clog2(INPUT_VALUE_RANGE)+1:0]", unpacked_size="[0:IN_NEURONS]"),
-    SvOutput(name="sOUTs", size=f"logic [{OUTPUT_C-1}:0]")
+    SvInput(
+        name="DATA_IN",
+        size="[$clog2(INPUT_VALUE_RANGE)+1:0]",
+        unpacked_size="[0:IN_NEURONS]",
+    ),
+    SvOutput(name="sOUTs", size=f"logic [{OUTPUT_C - 1}:0]"),
 ]
 
+
 @dataclass
-class NetworkInterface(_NetworkInterface):
-    ...
+class NetworkInterface(_NetworkInterface): ...
+
 
 class Network(_Network):
     def __init__(self, **kwargs):
@@ -37,32 +42,19 @@ class Network(_Network):
         else:
             self.interface = NetworkInterface(
                 name="network",
-                sv = None,
-                io = IO,
-                params= PARAMS,
+                sv=None,
+                io=IO,
+                params=PARAMS,
                 layers=[
                     InputLayer(
-                        neuron_count=IN_NEURONS,
-                        input_range=255,
-                        inhibition=True
+                        neuron_count=IN_NEURONS, input_range=255, inhibition=True
                     ),
+                    HiddenLayer(neuron_count=300, sparsity=0.1, in_features=IN_NEURONS),
+                    HiddenLayer(neuron_count=300, sparsity=0.1, in_features=300),
                     HiddenLayer(
-                        neuron_count=300,
-                        sparsity=0.1,
-                        in_features=IN_NEURONS
+                        neuron_count=10, sparsity=0.1, in_features=300, inhibition=True
                     ),
-                    HiddenLayer(
-                        neuron_count=300,
-                        sparsity=0.1,
-                        in_features=300
-                    ),
-                    HiddenLayer(
-                        neuron_count=10,
-                        sparsity=0.1,
-                        in_features=300,
-                        inhibition=True
-                    )
-                ]
+                ],
             )
         self.layers = nn.ModuleList(self.interface.layers)
 
@@ -75,10 +67,10 @@ class Network(_Network):
             new_states.append(new_state)
 
         return current_spikes, new_states
-   
+
     def clear_spikes(self):
         for layer in self.interface.layers:
-            if hasattr(layer, 'prev_spikes'):
+            if hasattr(layer, "prev_spikes"):
                 layer.prev_spikes = None
 
     def generate_network(self, export_dir: Path, network_name: str):
@@ -116,5 +108,6 @@ class Network(_Network):
         #     f.write("endmodule\n")
 
         for i, layer in enumerate(self.interface.layers):
-            layer.create_weight_file(export_path=Path(export_dir)/"weights"/f"layer_{i}.hex")
-            
+            layer.create_weight_file(
+                export_path=Path(export_dir) / "weights" / f"layer_{i}.hex"
+            )

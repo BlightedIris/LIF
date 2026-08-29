@@ -1,26 +1,30 @@
-import torch
-import torch.nn as nn
 from dataclasses import dataclass
-from ptsv.classes.primitives.layer import _LayerInterface, _Layer
-from ptsv.classes.primitives.masked_linear import MaskedLinear
-from ..neurons.neuron.neuron import Neuron
-from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters
 from pathlib import Path
 from typing import Any
+
+import torch
+from torch import nn
+
+from ptsv.classes.primitives.layer import _Layer, _LayerInterface
+from ptsv.classes.primitives.masked_linear import MaskedLinear
+from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters
+
+from ..neurons.neuron.neuron import Neuron
 
 PARAMS = SvParameters(type="int", name=["N_NEURONS, INPUT_VALUE_RANGE"]).parse()
 IO = [
     SvInput(name="CLK", size="logic", value="CLK"),
     SvInput(name="RST", size="logic", value="RST"),
     SvInput(name="DATA_IN", size="logic [7:0]", unpacked_size="[0:N_NEURONS]"),
-    SvOutput(name="sOUTs", size="logic [N_NEURONS-1:0]")
-    ]
+    SvOutput(name="sOUTs", size="logic [N_NEURONS-1:0]"),
+]
 SPARSITY = 1
+
 
 @dataclass
 class InputLayerInterface(_LayerInterface):
     neuron_count: int
-    input_value_range:int
+    input_value_range: int
     sparsity: float
 
 
@@ -30,38 +34,47 @@ class InputLayer(_Layer):
         if isinstance(kwargs.get("interface"), InputLayerInterface):
             self.interface = kwargs["interface"]
         else:
-            neuron_count=kwargs["neuron_count"]
-            input_range=kwargs["input_range"]
-            inhibition=kwargs["inhibition"]
-            
+            neuron_count = kwargs["neuron_count"]
+            input_range = kwargs["input_range"]
+            inhibition = kwargs["inhibition"]
+
             self.interface = InputLayerInterface(
                 sparsity=SPARSITY,
                 in_features=neuron_count,
                 neuron_count=neuron_count,
-                linear=MaskedLinear(in_features=neuron_count, out_features=neuron_count,sparsity=SPARSITY),
+                linear=MaskedLinear(
+                    in_features=neuron_count,
+                    out_features=neuron_count,
+                    sparsity=SPARSITY,
+                ),
                 neuron=Neuron(in_features=neuron_count, out_features=neuron_count),
                 io=IO,
                 params=PARAMS,
                 sv=None,
                 input_value_range=input_range,
-                name = "input_layer",
-                inhibition=inhibition
+                name="input_layer",
+                inhibition=inhibition,
             )
-        
+
         if self.interface.inhibition:
             self.inhib = nn.Parameter(
-                torch.rand(self.interface.neuron_count, self.interface.neuron_count) *
-                (torch.ones(self.interface.neuron_count, self.interface.neuron_count) - 
-                 torch.eye(self.interface.neuron_count))) 
+                torch.rand(self.interface.neuron_count, self.interface.neuron_count)
+                * (
+                    torch.ones(self.interface.neuron_count, self.interface.neuron_count)
+                    - torch.eye(self.interface.neuron_count)
+                )
+            )
         else:
-            self.inhib = nn.Parameter(torch.zeros(self.interface.neuron_count, self.interface.neuron_count) , requires_grad=False)
+            self.inhib = nn.Parameter(
+                torch.zeros(self.interface.neuron_count, self.interface.neuron_count),
+                requires_grad=False,
+            )
 
         self.linear = self.interface.linear
         self.neuron = self.interface.neuron
 
-
-    def latency_encode(self,
-        stimulus_intensity: torch.Tensor, time_steps: int
+    def latency_encode(
+        self, stimulus_intensity: torch.Tensor, time_steps: int
     ) -> torch.Tensor:
         """
         Literally only does this:
@@ -85,16 +98,16 @@ class InputLayer(_Layer):
             if i != 0:
                 string += ",\n"
             string += f"\t\t{param.match()}"
-        string += f"\n\t) {self.interface.name}_{kwargs["index"]} (\n"
+        string += f"\n\t) {self.interface.name}_{kwargs['index']} (\n"
         for i, io in enumerate(self.interface.io):
             if i != 0:
                 string += ",\n"
             string += f"\t\t{io.match()}"
         string += "\n\t);\n"
         return string
-    
-        
+
     def create_weight_file(self, export_path: Path) -> Any:
         return ""
-    def create_layer_file(self, export_path: Path) -> Any:
-        ...
+
+    def create_layer_file(self, export_path: Path) -> Any: ...
+

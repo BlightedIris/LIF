@@ -1,11 +1,12 @@
 from dataclasses import dataclass
+
 from ptsv.classes.primitives.neuron import _NeuronInterface
+
 from ....ptsv.classes.primitives.neuron import _Neuron
 
 
 @dataclass
-class InputNeuronInterface(_NeuronInterface):
-    ...
+class InputNeuronInterface(_NeuronInterface): ...
 
 
 class InputNeuron(_Neuron):
@@ -15,7 +16,7 @@ class InputNeuron(_Neuron):
 
     def forward(self, *args, **kwargs):
         pass
-    
+
     def instantiate_neuron(self):
         string = "\tinput_neuron #(\n"
         for i, (param) in enumerate(self.interface.params):
@@ -29,3 +30,4 @@ class InputNeuron(_Neuron):
             string += f"\t\t.{io.match()}"
         string += "\n\t);\n"
         return string
+

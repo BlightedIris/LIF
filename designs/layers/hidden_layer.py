@@ -7,26 +7,11 @@ from typing import Any
 import torch
 from torch import nn
 
-from ptsv import SvInput, SvOutput, SvParameter
-
 # Layer Design
 from ptsv.classes.primitives.layer import _Layer, _LayerInterface
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 
 from ..neurons.neuron.neuron import Neuron
-
-PARAMS = [
-    SvParameter("int", "neuron_count"),
-    SvParameter("int", "in_features"),
-    SvParameter("int", "b_depth"),
-]
-
-IO = [
-    SvInput(name="CLK", size="logic", value="CLK"),
-    SvInput(name="RST", size="logic", value="RST"),
-    SvInput(name="sINs", size="logic [IN_FEATURES:0]"),
-    SvOutput(name="sOUTs", size="logic [N_NEURONS-1:0]"),
-]
 
 
 @dataclass
@@ -47,6 +32,14 @@ class HiddenLayerInterface(_LayerInterface):
     name: str
     decay_proto: DecayProto
 
+class BAD_KWARG(Exception):
+    def __init__(self, msg, *args: object) -> None:
+        super().__init__(*args)
+        self.msg = msg
+
+def bad_kwargs(value, param: str):
+    raise BAD_KWARG(f"BAD KWARG:\nPARAM: {param}\nVALUE: {value}")
+
 
 class HiddenLayer(_Layer):
     def __init__(self, **kwargs) -> None:
@@ -55,11 +48,10 @@ class HiddenLayer(_Layer):
         if isinstance(kwargs.get("interface"), HiddenLayerInterface):
             self.interface = kwargs["interface"]
         else:
-            neuron_count: int = kwargs["neuron_count"]
-            sparsity: float = kwargs["sparsity"]
-            in_features: int = kwargs["in_features"]
-            inhibition: bool = kwargs["inhibition"]
-
+            neuron_count = kwargs.get("neuron_count",BAD_KWARG("neuron_count NOT PROVIDED!"))
+            sparsity = kwargs.get("sparsity",BAD_KWARG("sparsity NOT PROVIDED!"))
+            in_features = kwargs.get("in_features",BAD_KWARG("in_features NOT PROVIDED!"))
+            inhibition = kwargs.get("inhibition", False)
             self.inhib = nn.Parameter(
                 torch.zeros(neuron_count, neuron_count), requires_grad=False
             )
@@ -75,8 +67,8 @@ class HiddenLayer(_Layer):
             neuron: Neuron = Neuron(in_features=in_features, out_features=neuron_count)
 
             self.interface: HiddenLayerInterface = HiddenLayerInterface(
-                io=IO,
-                params=PARAMS,
+                io=[],
+                params=[],
                 sv=None,
                 sparsity=sparsity,
                 in_features=in_features,
