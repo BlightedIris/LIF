@@ -1,3 +1,9 @@
+// TODO: We will have to change decay_proto at some point from
+// handling BRAM data from taking in a stream to requesting data
+// This is because the entry might not be the same size as the
+// address - Python code for now hardcodes these to be in sync
+// but shouldn't have to
+
 module neuron_calc #(
     // globals
     parameter int PREV_LAYER_NEURON_COUNT,
@@ -29,8 +35,6 @@ module neuron_calc #(
 ) (
     input logic clk,
     rst,
-    start,
-    en,
     input logic [PREV_LAYER_NEURON_COUNT-1:0] sINs,
 
     output logic [NEURON_COUNT-1:0] sOUTs,
@@ -41,7 +45,10 @@ module neuron_calc #(
   // decay_proto's ENTRY_DEPTH-wide entry input, so the two must agree.
   initial begin
     assert (ADDR_WIDTH == ENTRY_DEPTH)
-    else $fatal(1, "neuron_calc: ADDR_WIDTH (%0d) must equal ENTRY_DEPTH (%0d)", ADDR_WIDTH, ENTRY_DEPTH);
+    else
+      $fatal(
+          1, "neuron_calc: ADDR_WIDTH (%0d) must equal ENTRY_DEPTH (%0d)", ADDR_WIDTH, ENTRY_DEPTH
+      );
   end
 
   // neuron
@@ -84,10 +91,10 @@ module neuron_calc #(
   fifo_ptr #(
       .DEPTH(WRITE_FIFO_DEPTH)
   ) write_fifo_ptr (
-      .clk(clk),
-      .rst(rst),
+      .clk (clk),
+      .rst (rst),
       .push(store),
-      .pop(write_f),
+      .pop (write_f),
 
       .write_ptr(write_ptr),
       .read_ptr(read_ptr),
@@ -144,13 +151,13 @@ module neuron_calc #(
     end
   end
   logic [POTENTIAL_DEPTH - 1 : 0] ctxt_potential = 0;
-  logic [WRITE_FIFO_DEPTH-1 :0][POTENTIAL_DEPTH - 1 : 0] potential_store;
+  logic [WRITE_FIFO_DEPTH-1 : 0][POTENTIAL_DEPTH - 1 : 0] potential_store;
   logic [GATE_DEPTH - 1 : 0] ctxt_gate = 0;
-  logic [WRITE_FIFO_DEPTH-1 :0][GATE_DEPTH - 1 : 0] gate_store;
+  logic [WRITE_FIFO_DEPTH-1 : 0][GATE_DEPTH - 1 : 0] gate_store;
   logic [DECAY_DEPTH - 1 : 0] ctxt_decay = 0;
-  logic [WRITE_FIFO_DEPTH-1 :0][DECAY_DEPTH - 1 : 0] decay_store;
-  logic [REFRACTORY_POWER_DEPTH - 1 : 0 ] ctxt_refractory_power = 0;
-  logic [WRITE_FIFO_DEPTH-1 : 0][REFRACTORY_POWER_DEPTH - 1 : 0 ] refractory_power_store;
+  logic [WRITE_FIFO_DEPTH-1 : 0][DECAY_DEPTH - 1 : 0] decay_store;
+  logic [REFRACTORY_POWER_DEPTH - 1 : 0] ctxt_refractory_power = 0;
+  logic [WRITE_FIFO_DEPTH-1 : 0][REFRACTORY_POWER_DEPTH - 1 : 0] refractory_power_store;
   logic [BIAS_DEPTH - 1 : 0] ctxt_bias = 0;
   logic [WRITE_FIFO_DEPTH-1 : 0][BIAS_DEPTH-1 : 0] bias_store;
   logic [THRESHOLD_DEPTH - 1 : 0] ctxt_threshold = 0;
@@ -166,10 +173,10 @@ module neuron_calc #(
   fifo_ptr #(
       .DEPTH(WRITE_FIFO_DEPTH)
   ) ctxt_fifo_ptr (
-      .clk(clk),
-      .rst(rst),
+      .clk (clk),
+      .rst (rst),
       .push(decay_if_done),
-      .pop(write_f),
+      .pop (write_f),
 
       .write_ptr(write_ptr_ctxt),
       .read_ptr(read_ptr_ctxt),
@@ -178,31 +185,31 @@ module neuron_calc #(
   );
 
   always_ff @(posedge clk) begin
-      if (rst) begin
-          ctxt_data_valid <= '0;
-      end else begin
-          if (decay_if_done && !full_ctxt) begin
-              potential_store[write_ptr_ctxt] <= ctxt_potential;
-              decay_store[write_ptr_ctxt] <= ctxt_decay;
-              gate_store[write_ptr_ctxt] <= ctxt_gate;
-              threshold_store[write_ptr_ctxt] <= ctxt_threshold;
-              weight_sum_store[write_ptr_ctxt] <= ctxt_weight_sum;
-              refractory_power_store[write_ptr_ctxt] <= ctxt_refractory_power;
-              bias_store[write_ptr_ctxt] <= ctxt_bias;
-          end
-          if (write_f && !empty_ctxt) begin
-              membrane_potential <= potential_store[read_ptr_ctxt];
-              decay <= decay_store[read_ptr_ctxt];
-              threshold <= threshold_store[read_ptr_ctxt];
-              weight_sum <= weight_sum_store[read_ptr_ctxt];
-              refractory_power <= refractory_power_store[read_ptr_ctxt];
-              gate <= gate_store[read_ptr_ctxt];
-              bias <= bias_store[read_ptr_ctxt];
-              ctxt_data_valid <= 1;
-          end else begin
-              ctxt_data_valid <= 0;
-          end
+    if (rst) begin
+      ctxt_data_valid <= '0;
+    end else begin
+      if (decay_if_done && !full_ctxt) begin
+        potential_store[write_ptr_ctxt] <= ctxt_potential;
+        decay_store[write_ptr_ctxt] <= ctxt_decay;
+        gate_store[write_ptr_ctxt] <= ctxt_gate;
+        threshold_store[write_ptr_ctxt] <= ctxt_threshold;
+        weight_sum_store[write_ptr_ctxt] <= ctxt_weight_sum;
+        refractory_power_store[write_ptr_ctxt] <= ctxt_refractory_power;
+        bias_store[write_ptr_ctxt] <= ctxt_bias;
       end
+      if (write_f && !empty_ctxt) begin
+        membrane_potential <= potential_store[read_ptr_ctxt];
+        decay <= decay_store[read_ptr_ctxt];
+        threshold <= threshold_store[read_ptr_ctxt];
+        weight_sum <= weight_sum_store[read_ptr_ctxt];
+        refractory_power <= refractory_power_store[read_ptr_ctxt];
+        gate <= gate_store[read_ptr_ctxt];
+        bias <= bias_store[read_ptr_ctxt];
+        ctxt_data_valid <= 1;
+      end else begin
+        ctxt_data_valid <= 0;
+      end
+    end
   end
 
   assign decay_proto_start = !decay_if_done && !full_ctxt && !write_f && !ready;
