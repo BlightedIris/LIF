@@ -44,9 +44,9 @@ module decay_proto #(
   //
   // count must reach connection_count + 2, so one bit wider than
   // CONNECTION_DEPTH covers the full range.
-  logic [  CONNECTION_DEPTH:0] count /*verilator public*/;
-  logic [CONNECTION_DEPTH-1:0] connection_count /*verilator public*/;
-  logic [ POTENTIAL_DEPTH-1:0] current_weight_sum /*verilator public*/;
+  logic [  CONNECTION_DEPTH:0] count  /*verilator public*/;
+  logic [CONNECTION_DEPTH-1:0] connection_count  /*verilator public*/;
+  logic [ POTENTIAL_DEPTH-1:0] current_weight_sum  /*verilator public*/;
 
   always_ff @(posedge clk) begin
     if (rst) begin
@@ -91,8 +91,6 @@ module decay_proto #(
       end else begin
         // Entry layout (MSB first): weight, index, weight, index.
         store <= '0;
-        // TODO: Arrange expression in a way that doesn't raise warnings...
-        // It is fine to trust the logic in this though
         current_weight_sum <= current_weight_sum
                     + (sINs[entry[ENTRY_DEPTH-WEIGHT_DEPTH-1 -: INDEX_DEPTH]] ?
                        entry[ENTRY_DEPTH-1 -: WEIGHT_DEPTH] : 0)

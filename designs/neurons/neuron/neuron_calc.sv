@@ -72,7 +72,7 @@ module neuron_calc #(
   // actions
   logic read_f = '0;
   logic write_f = '0;
-  assign read_f = decay_proto_start;
+  assign read_f = !decay_if_done && !full_ctxt && !write_f && !ready;
 
   // resets
   logic decay_calc_rst = 0 || rst;
@@ -90,7 +90,7 @@ module neuron_calc #(
 
   fifo_ptr #(
       .DEPTH(WRITE_FIFO_DEPTH)
-  ) write_fifo_ptr (
+  ) neuron_state_ptr (
       .clk (clk),
       .rst (rst),
       .push(store),
@@ -123,7 +123,7 @@ module neuron_calc #(
       .ADDR_COUNT(ADDR_COUNT),
       .ADDR_WIDTH(ADDR_WIDTH),
       .INIT_DATA (INIT_DATA)
-  ) memory (
+  ) neuron_state (
       .clk(clk),
       .rst(mem_rst),
       .en(read_f || write_f),
@@ -140,7 +140,7 @@ module neuron_calc #(
   always_ff @(posedge clk) begin
     if (rst) begin
       ready <= 0;
-    end else if (mem_ready && decay_proto_start) begin
+    end else if (mem_ready && read_f) begin
       if (next_entry == ADDR_COUNT) begin
         ready <= 1;
       end else begin
@@ -150,6 +150,7 @@ module neuron_calc #(
       end
     end
   end
+
   logic [POTENTIAL_DEPTH - 1 : 0] ctxt_potential = 0;
   logic [WRITE_FIFO_DEPTH-1 : 0][POTENTIAL_DEPTH - 1 : 0] potential_store;
   logic [GATE_DEPTH - 1 : 0] ctxt_gate = 0;
@@ -212,8 +213,6 @@ module neuron_calc #(
     end
   end
 
-  assign decay_proto_start = !decay_if_done && !full_ctxt && !write_f && !ready;
-
   logic [POTENTIAL_DEPTH-1:0] weight_sum;
   logic [POTENTIAL_DEPTH-1:0] membrane_potential;
   logic [GATE_DEPTH-1:0] gate;
@@ -236,7 +235,7 @@ module neuron_calc #(
       .PREV_LAYER_NEURON_COUNT(PREV_LAYER_NEURON_COUNT)
   ) decay_protocol_if (
       .clk(clk),
-      .start(decay_proto_start),
+      .start(read_f),
       .ack(decay_if_done && !full_ctxt),
       .rst(decay_proto_rst),
       .sINs(sINs),
