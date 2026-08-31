@@ -17,7 +17,7 @@ That writes:
 ```
 build/
   network.sv              top level: sequencer + layer chain + image refresh
-  layers/layer_0.sv       input layer wrapper
+  layers/input_layer.sv   input layer: accumulator cores, unrolled
   layers/layer_1.sv       hidden layer: one neuron_calc per core
   layers/layer_2.sv
   layers/layer_3.sv
@@ -56,13 +56,15 @@ evenly as they go, with the remainder going to the first cores - 10 neurons
 over 3 cores is 4/3/3. Core *c* owns a contiguous slice of `sOUTs`, matching
 the order its weight file was cut in. Nothing has to divide neatly.
 
-**The input layer** does need its cores to divide evenly, because they march
+**The input layer** generates its whole module, cores and all, and does need
+those cores to divide evenly, because they march
 through one shared pixel buffer in lockstep: address *i* holds the *i*-th pixel
 of every core (see `designs/io/picture_sorter.py`). Rather than refusing an
 awkward count, it rounds the neuron count up and feeds the extra neurons dark
 pixels, which never fire. 784 pixels over 5 cores becomes 785 neurons of 157,
-and the generated wrapper slices the padding back off so the rest of the
-network still sees exactly 784 outputs. It also widens the memory word when the
+and the network slices the padding back off where the layer is wired in, so the
+rest of the design still sees exactly 784 outputs without an extra wrapper
+module. It also widens the memory word when the
 default 36 bits cannot hold one pixel per core - 5 cores of 8 bit pixels need
 40.
 
@@ -123,6 +125,20 @@ timestep evaluates the new image.
 `InputLayer.encode_image(image)` does the host half - flatten, clamp, pad,
 interleave across cores, pack.
 
+## No generate loops
+
+Quartus will not elaborate a `generate` / `genvar` loop, so nothing in the
+design relies on one. Anything that would have been a loop over cores is
+unrolled by the python side instead: `HiddenLayer.generate_cores` writes one
+`neuron_calc` per core, and `InputLayer.generate_cores` /
+`generate_spike_writeback` do the same for the input layer's accumulators and
+their spike write-back.
+
+That is why there is no hand written `input_layer.sv` any more - the module has
+a variable number of instances in it, so the whole thing is emitted from
+`designs/layers/input_layer.py`. `designs/networks/test/network/tb.py` asserts
+that neither the generated files nor the hand written RTL contain the word.
+
 ## The reference model
 
 Every layer has an integer `reference_step` that mirrors its RTL exactly: the
@@ -158,12 +174,14 @@ trained weights mean anything in hardware:
 
 ## Known limits
 
-- **Weights are unsigned 8 bit.** `decay_proto` accumulates them into an
-  unsigned sum, so a negative trained weight saturates to zero rather than
-  wrapping round to 255. Inhibition is meant to come from the separate `inhib`
-  matrix instead. This costs accuracy on a trained model, and is the main
-  reason a network that classifies well in floating point does worse once
-  exported.
+- **Weights are signed 8 bit**, in two's complement, in the same field they
+  always occupied. The layout did not change - a weight word is still
+  weight/index/weight/index in 36 bits - so the cost is one bit of magnitude:
+  the range is -128..127 rather than 0..255. `decay_proto.sv` sign extends the
+  field before accumulating and `decay_calc.sv` reads the total and the bias as
+  signed, so a negative weight genuinely inhibits. The membrane floors at rest
+  rather than going negative, which keeps the stored potential a plain unsigned
+  value.
 - **Synapse indices are 10 bits**, so a layer can see at most 1024 source
   neurons including its own recurrent inhibition. Widening it means widening
   the weight word packing in `decay_proto.sv` at the same time.

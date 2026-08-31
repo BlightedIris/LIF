@@ -197,16 +197,72 @@ class TestCreateWeightFile(unittest.TestCase):
         self.assertEqual([index for index, _ in records[0].synapses], [1, 5])
         self.assertEqual(records[0].synapse_count, 2)
 
-    def test_negative_weights_saturate_rather_than_wrap(self):
-        # The hardware reads weights as unsigned, so wrapping would turn the
-        # strongest inhibitory synapse into the strongest excitatory one.
+    def test_weights_are_signed_and_saturate_at_the_field_limits(self):
+        # The field is still 8 bits; the top bit now carries the sign, so the
+        # range is -128..127 rather than 0..255.
         with torch.no_grad():
             self.layer.linear.weights[0, 1] = -1
             self.layer.linear.weights[0, 4] = 9999
+            self.layer.linear.weights[0, 5] = -9999
         records = self.layer._records()
         weights = dict(records[0].synapses)
-        self.assertEqual(weights[1], 0)
-        self.assertEqual(weights[4], 255)
+        self.assertEqual(weights[1], -1)
+        self.assertEqual(weights[4], 127)
+        self.assertEqual(weights[5], -128)
+
+    def test_negative_weights_are_stored_in_twos_complement(self):
+        # Nothing about the layout changes: the weight still occupies the same
+        # 8 bits, it is only read differently at the other end.
+        with torch.no_grad():
+            self.layer.linear.weights.zero_()
+            self.layer.linear.weights[0, 0] = -1
+            self.layer.linear.weights[0, 1] = -128
+        record = self.layer._records()[0]
+        word = self.layer._words(record)[3]
+
+        self.assertEqual((word >> 28) & 0xFF, 0xFF)  # -1
+        self.assertEqual((word >> 18) & 0x3FF, 0)  # index 0
+        self.assertEqual((word >> 10) & 0xFF, 0x80)  # -128
+        self.assertEqual(word & 0x3FF, 1)  # index 1
+
+    def test_a_negative_bias_is_signed_too(self):
+        with torch.no_grad():
+            self.layer.linear.biases[0] = -5
+        record = self.layer._records()[0]
+        self.assertEqual(record.bias, -5)
+        # Packed into the low 12 bits of word 2 as two's complement.
+        self.assertEqual((self.layer._words(record)[2] >> 24) & 0xFFF, 0xFFB)
+
+    def test_inhibition_can_now_actually_inhibit(self):
+        # This is the point of the change: a negative weight pulls the
+        # membrane down instead of being the strongest excitatory synapse.
+        with torch.no_grad():
+            self.layer.linear.weights.zero_()
+            self.layer.linear.weights[0, 0] = -40
+            self.layer.neuron.gate.data = torch.tensor([0.0, 0.0])
+            self.layer.neuron.decay.data = torch.tensor([20.0, 20.0])
+
+        # seed 50, no leak (shift of 20), bias 3, then the -40 synapse.
+        _, resting = self.layer.reference_step([0] * IN_FEATURES, [50, 0])
+        self.assertEqual(resting[0], 53)
+
+        _, inhibited = self.layer.reference_step(
+            [1] + [0] * (IN_FEATURES - 1), [50, 0]
+        )
+        self.assertEqual(inhibited[0], 53 - 40)
+        self.assertLess(inhibited[0], resting[0])
+
+    def test_the_membrane_floors_at_rest(self):
+        # Inhibition can take the sum under zero; the stored potential is
+        # unsigned, so decay_calc.sv clamps and so does the reference.
+        with torch.no_grad():
+            self.layer.linear.weights.zero_()
+            self.layer.linear.weights[0, 0] = -128
+            self.layer.neuron.gate.data = torch.tensor([0.0, 0.0])
+            self.layer.neuron.decay.data = torch.tensor([20.0, 20.0])
+
+        _, potentials = self.layer.reference_step([1] + [0] * (IN_FEATURES - 1), [10, 0])
+        self.assertEqual(potentials[0], 0)
 
     def test_neuron_with_no_synapses_still_gets_a_weight_word(self):
         # decay_proto consumes exactly one weight entry when connection_count

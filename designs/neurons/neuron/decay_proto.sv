@@ -48,6 +48,30 @@ module decay_proto #(
   logic [  CONNECTION_DEPTH:0] count  /*verilator public*/;
   logic [ POTENTIAL_DEPTH-1:0] current_weight_sum  /*verilator public*/;
 
+  // ------------------------- weight word decode -------------------------
+  // A weight is stored in two's complement in the same WEIGHT_DEPTH bits it
+  // always occupied - the packing has not changed, only how the top bit is
+  // read. Sign extending here is what makes 8'hFF mean -1 rather than +255;
+  // without it a negative weight would be the strongest excitatory synapse
+  // in the layer. The sum itself stays a plain vector, because two's
+  // complement addition is the same bits either way - it is decay_calc that
+  // has to read the total as signed.
+  logic signed [WEIGHT_DEPTH-1:0] weight_hi;
+  logic signed [WEIGHT_DEPTH-1:0] weight_lo;
+  logic [INDEX_DEPTH-1:0] index_hi;
+  logic [INDEX_DEPTH-1:0] index_lo;
+  logic [POTENTIAL_DEPTH-1:0] contribution_hi;
+  logic [POTENTIAL_DEPTH-1:0] contribution_lo;
+
+  assign weight_hi = entry[ENTRY_DEPTH-1-:WEIGHT_DEPTH];
+  assign index_hi = entry[ENTRY_DEPTH-WEIGHT_DEPTH-1-:INDEX_DEPTH];
+  assign weight_lo = entry[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1-:WEIGHT_DEPTH];
+  assign index_lo = entry[INDEX_DEPTH-1-:INDEX_DEPTH];
+
+  // The size cast sign extends because the operand is signed.
+  assign contribution_hi = sINs[index_hi] ? POTENTIAL_DEPTH'(weight_hi) : '0;
+  assign contribution_lo = sINs[index_lo] ? POTENTIAL_DEPTH'(weight_lo) : '0;
+
   always_ff @(posedge clk) begin
     if (rst) begin
       done               <= '0;
@@ -91,11 +115,7 @@ module decay_proto #(
       end else begin
         // Entry layout (MSB first): weight, index, weight, index.
         store <= '0;
-        current_weight_sum <= current_weight_sum
-                    + (sINs[entry[ENTRY_DEPTH-WEIGHT_DEPTH-1 -: INDEX_DEPTH]] ?
-                       entry[ENTRY_DEPTH-1 -: WEIGHT_DEPTH] : 0)
-                    + (sINs[entry[INDEX_DEPTH-1 -: INDEX_DEPTH]] ?
-                       entry[ENTRY_DEPTH-WEIGHT_DEPTH-INDEX_DEPTH-1 -: WEIGHT_DEPTH] : 0);
+        current_weight_sum <= current_weight_sum + contribution_hi + contribution_lo;
         if (count >= connection_count / 2 + connection_count % 2 + 2) begin
           done <= '1;
         end

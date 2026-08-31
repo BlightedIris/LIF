@@ -13,9 +13,11 @@ from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters
 
 from ..neurons.neuron.neuron import Neuron
 
-# Mirrors designs/layers/input_layer.sv. `sv` is left unset on the interface
-# for now: ptsv's cross-check cannot yet parse `parameter string` or the
-# multi-signal `input logic clk, rst,` declarations the module uses.
+# The module this layer generates. There is no hand written input_layer.sv any
+# more: the whole thing is emitted from create_layer_file, because the cores
+# have to be written out one by one. Quartus will not take a `generate` /
+# `genvar` loop, so anything that would have been elaborated by the tool is
+# elaborated here instead.
 PARAMS = SvParameters(
     type="int",
     name=[
@@ -47,6 +49,8 @@ DATA_DEPTH = 8
 ADDR_WIDTH = 36
 POTENTIAL_DEPTH = 16
 CORE_COUNT = 1
+
+MODULE = "input_layer"
 
 
 @dataclass
@@ -97,7 +101,7 @@ class InputLayer(_Layer):
                 params=PARAMS,
                 sv=None,
                 input_value_range=input_range,
-                name="input_layer",
+                name=MODULE,
                 inhibition=inhibition,
                 core_count=core_count,
                 data_depth=data_depth,
@@ -128,14 +132,14 @@ class InputLayer(_Layer):
     # cores
     # ------------------------------------------------------------------
     def set_core_count(self, core_count: int) -> None:
-        """Tell the layer how many pixel_accumulator cores to run.
+        """Tell the layer how many pixel accumulator cores to run.
 
         Unlike a hidden layer the cores here march through one shared pixel
         buffer in lockstep, so every core must own the same number of neurons.
         Rather than refusing a core count that does not divide the image, the
         layer rounds the neuron count up and quietly gives the leftover cores
         dark padding pixels, which never fire. 784 pixels over 5 cores becomes
-        785 neurons of 157, and the wrapper hides the extra one again.
+        785 neurons of 157, and the network slices the extra one back off.
 
         The address also has to be wide enough to carry one pixel per core, so
         it is widened when the default cannot hold them all.
@@ -307,22 +311,58 @@ class InputLayer(_Layer):
         export_dir.mkdir(parents=True, exist_ok=True)
         return [self.create_weight_file(export_dir / "image.memh")]
 
+    # ------------------------------------------------------------------
+    # generation
+    # ------------------------------------------------------------------
+    def module_name(self, layer_index: int = 0) -> str:
+        """What the generated module is called.
+
+        Every input layer generates the same module name, because a network
+        only ever has one of them, and the file it is written to is named to
+        match - both verilator's library search and Quartus find modules by
+        file name.
+        """
+        return MODULE
+
     def instantiate_layer(self, *args, **kwargs) -> LayerHookup:
         """Tell the network how to wire this layer in.
 
         Beyond the usual spike chain, the input layer needs the image refresh
         path brought all the way out to the network's boundary: that is how the
         host reprograms the image being evaluated.
+
+        The padding neurons are sliced off here rather than inside a wrapper
+        module, so the network sees exactly one output per real pixel and the
+        design stays one module per layer.
         """
         index = kwargs["index"]
-        module = f"layer_{index}"
-        width = self.interface.address_width
+        interface = self.interface
+        width = interface.address_width
+        padded = self.padded_neuron_count
+        real = interface.neuron_count
 
         declarations = (
-            f"  logic [{self.interface.neuron_count - 1}:0] layer_{index}_spikes;\n"
+            f"  logic [{padded - 1}:0] layer_{index}_padded;\n"
+            f"  logic [{real - 1}:0] layer_{index}_spikes;\n"
             f"  logic layer_{index}_done;\n"
         )
-        instantiation = f"""  {module} {module}_inst (
+        if self.padding:
+            declarations += (
+                f"  // {self.padding} padding neuron(s) keep {self.core_count} cores "
+                f"even over {padded}; they see dark pixels and never fire.\n"
+            )
+        declarations += (
+            f"  assign layer_{index}_spikes = layer_{index}_padded[{real - 1}:0];\n"
+        )
+
+        instantiation = f"""  {MODULE} #(
+      .NEURON_COUNT({padded}),
+      .CORE_COUNT({interface.core_count}),
+      .DATA_DEPTH({interface.data_depth}),
+      .POTENTIAL_DEPTH({interface.potential_depth}),
+      .ADDR_WIDTH({width}),
+      .THRESHOLD({self.threshold})
+  ) {MODULE}_{index} (
       .clk(clk),
       .rst(rst),
       .start(layer_start[{index}]),
@@ -331,14 +371,14 @@ class InputLayer(_Layer):
       .load_data(load_data),
       .load_ready(load_ready),
       .image_valid(image_valid),
-      .sOUTs(layer_{index}_spikes),
+      .sOUTs(layer_{index}_padded),
       .done(layer_{index}_done)
   );
 """
         return LayerHookup(
             index=index,
-            module=module,
-            neuron_count=self.interface.neuron_count,
+            module=MODULE,
+            neuron_count=real,
             declarations=declarations,
             instantiation=instantiation,
             spikes=f"layer_{index}_spikes",
@@ -354,6 +394,44 @@ class InputLayer(_Layer):
             ],
         )
 
+    def generate_cores(self, core_count: int) -> str:
+        """Write the cores out one by one.
+
+        This is the whole reason the module is generated rather than written by
+        hand: Quartus does not accept a `generate`/`genvar` loop, so the
+        elaboration has to happen here.
+        """
+        string = ""
+        for core in range(core_count):
+            string += f"""
+  input_neuron_calc #(
+      .NEURON_COUNT(NeuronsPerCore),
+      .DATA_DEPTH(DATA_DEPTH),
+      .POTENTIAL_DEPTH(POTENTIAL_DEPTH),
+      .THRESHOLD(THRESHOLD)
+  ) core_{core} (
+      .clk(clk),
+      .rd_index(idx[IndexDepth-1:0]),
+      .wr_index(core_wr_index),
+      .update(core_update),
+      .clear(clearing),
+      .pixel(pixel_word[PackingBits+{core}*DATA_DEPTH+:DATA_DEPTH]),
+      .sOUT(core_sOUT[{core}])
+  );
+"""
+        return string
+
+    def generate_spike_writeback(self, core_count: int) -> str:
+        """Unroll the per-core spike write-back.
+
+        A `for` inside always_ff would synthesise, but keeping it in step with
+        generate_cores means one place decides how many cores there are.
+        """
+        return "".join(
+            f"      sOUTs[{core}*NeuronsPerCore+idx_d] <= core_sOUT[{core}];\n"
+            for core in range(core_count)
+        )
+
     def create_layer_file(
         self,
         export_path: Path = Path(),
@@ -362,12 +440,20 @@ class InputLayer(_Layer):
         weights: Path = Path(),
         **kwargs,
     ) -> Any:
-        """Emit a thin wrapper around the parameterised input_layer module.
+        """Emit the whole input layer module.
 
-        Unlike a hidden layer there is nothing per-instance to generate: every
-        input layer is the same RTL with different parameters, so this only has
-        to pin them down - and hide the padding neurons again, so the rest of
-        the network sees exactly one output per pixel.
+        The pixel buffer holds one word per index, with every core's pixel for
+        that index packed side by side (see designs/io/picture_sorter.py), so a
+        single read keeps all CORE_COUNT cores fed and the layer advances one
+        neuron per core per cycle.
+
+        Sequencing is a two stage pipeline, because both the pixel buffer and
+        the cores' membrane memories read on a clock edge:
+          stage 0  present index idx    -> pixel word and membrane are fetched
+          stage 1  present index idx_d  -> accumulate, spike, write state back
+
+        After reset the layer walks every index once with `clear` asserted to
+        zero the membrane memories, then parks in idle with `done` high.
         """
         interface = self.interface
         padded = self.padded_neuron_count
@@ -377,53 +463,174 @@ class InputLayer(_Layer):
                 Path(weights) / f"layer_{layer_index}" / "image.memh"
             ).as_posix()
 
-        padding_note = (
-            f"//\n// {self.padding} padding neuron(s) are built so {self.core_count} "
-            f"cores divide\n// {padded} neurons evenly; they are fed dark pixels and "
-            "sliced back off below.\n"
-            if self.padding
-            else ""
-        )
-
         string = f"""// Generated by designs/layers/input_layer.py - do not edit by hand.
-{padding_note}module layer_{layer_index} (
+//
+// {padded} neurons over {interface.core_count} core(s) of {self.neurons_per_core}.
+// Cores are written out individually rather than with a generate loop,
+// because Quartus will not elaborate genvar.
+module {MODULE} #(
+    parameter int NEURON_COUNT = {padded},
+    parameter int CORE_COUNT = {interface.core_count},
+    parameter int DATA_DEPTH = {interface.data_depth},
+    parameter int POTENTIAL_DEPTH = {interface.potential_depth},
+    parameter int ADDR_WIDTH = {interface.address_width},
+    // The brightest pixel the format can carry, so a fully bright pixel fires
+    // every timestep.
+    parameter int THRESHOLD = {self.threshold},
+    parameter string INIT_DATA = "{init_data}",
+
+    localparam int NeuronsPerCore = NEURON_COUNT / CORE_COUNT,
+    localparam int PackingBits = ADDR_WIDTH - CORE_COUNT * DATA_DEPTH,
+    localparam int IndexDepth = (NeuronsPerCore <= 1) ? 1 : $clog2(NeuronsPerCore)
+) (
     input logic clk,
-    rst,
-    start,
+    input logic rst,
+    input logic start,
 
+    // image refresh interface, driven by whatever transport the host uses
     input logic load_start,
-    load_valid,
-    input logic [{interface.address_width - 1}:0] load_data,
+    input logic load_valid,
+    input logic [ADDR_WIDTH-1:0] load_data,
     output logic load_ready,
-    image_valid,
+    output logic image_valid,
 
-    output logic [{interface.neuron_count - 1}:0] sOUTs,
+    output logic [NEURON_COUNT-1:0] sOUTs,
     output logic done
 );
 
-  logic [{padded - 1}:0] padded_sOUTs;
-  assign sOUTs = padded_sOUTs[{interface.neuron_count - 1}:0];
+  localparam logic [1:0] StClear = 2'd0;
+  localparam logic [1:0] StIdle = 2'd1;
+  localparam logic [1:0] StRun = 2'd2;
 
-  input_layer #(
-      .NEURON_COUNT({padded}),
-      .CORE_COUNT({interface.core_count}),
-      .DATA_DEPTH({interface.data_depth}),
-      .POTENTIAL_DEPTH({interface.potential_depth}),
-      .ADDR_WIDTH({interface.address_width}),
-      .THRESHOLD({self.threshold}),
-      .INIT_DATA("{init_data}")
-  ) input_layer_{layer_index} (
+  // Sized so they can hold NeuronsPerCore itself, which needs one bit more
+  // than an index does.
+  localparam logic [IndexDepth:0] NeuronLimit = NeuronsPerCore;
+  localparam logic [IndexDepth:0] LastIndex = NeuronsPerCore - 1;
+
+  logic [1:0] state;
+  // One bit wider than an index so it can reach NeuronsPerCore and stop.
+  logic [IndexDepth:0] idx;
+  logic [IndexDepth-1:0] idx_d;
+  logic stage1_valid;
+
+  logic clearing;
+  logic fetching;
+  logic accept_start;
+  logic loader_busy;
+
+  assign clearing = (state == StClear);
+  assign fetching = (state == StRun) && (idx != NeuronLimit);
+  assign done = (state == StIdle);
+  assign accept_start = done && start && image_valid && !loader_busy;
+
+  // ------------------------------ sequencer ------------------------------
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      state        <= StClear;
+      idx          <= '0;
+      idx_d        <= '0;
+      stage1_valid <= '0;
+    end else begin
+      idx_d        <= idx[IndexDepth-1:0];
+      stage1_valid <= fetching;
+
+      case (state)
+        StClear: begin
+          // No pipeline needed: clearing only uses the write port.
+          if (idx == LastIndex) begin
+            idx   <= '0;
+            state <= StIdle;
+          end else begin
+            idx <= idx + 1;
+          end
+        end
+
+        StIdle: begin
+          idx <= '0;
+          if (accept_start) begin
+            state <= StRun;
+          end
+        end
+
+        StRun: begin
+          if (fetching) begin
+            idx <= idx + 1;
+          end else if (!stage1_valid) begin
+            // Both stages drained, the timestep is complete.
+            state <= StIdle;
+          end
+        end
+
+        default: state <= StIdle;
+      endcase
+    end
+  end
+
+  // ------------------------------ pixel buffer ------------------------------
+  logic ld_wr_en;
+  logic [IndexDepth-1:0] ld_wr_addr;
+  logic [ADDR_WIDTH-1:0] ld_wr_data;
+  logic [ADDR_WIDTH-1:0] pixel_word;
+
+  image_loader #(
+      .ADDR_COUNT(NeuronsPerCore),
+      .ADDR_WIDTH(ADDR_WIDTH)
+  ) loader (
       .clk(clk),
       .rst(rst),
-      .start(start),
       .load_start(load_start),
-      .load_valid(load_valid),
-      .load_data(load_data),
-      .load_ready(load_ready),
+      .in_valid(load_valid),
+      .in_data(load_data),
+      .in_ready(load_ready),
+      .busy(loader_busy),
       .image_valid(image_valid),
-      .sOUTs(padded_sOUTs),
-      .done(done)
+      .wr_en(ld_wr_en),
+      .wr_addr(ld_wr_addr),
+      .wr_data(ld_wr_data)
   );
+
+  // One word per index, holding every core's pixel for that index, so the
+  // buffer is NeuronsPerCore deep rather than NEURON_COUNT deep.
+  bram #(
+      .ADDR_COUNT(NeuronsPerCore),
+      .ADDR_WIDTH(ADDR_WIDTH),
+      .INIT_DATA (INIT_DATA)
+  ) pixel_buffer (
+      .clk(clk),
+      .rst(rst),
+      .en(ld_wr_en || fetching),
+      .read(fetching),
+      .write(ld_wr_en),
+      .write_value(ld_wr_data),
+      .address(ld_wr_en ? ld_wr_addr : idx[IndexDepth-1:0]),
+
+      .ready(),
+      .invalid_addr(),
+      .entry(pixel_word)
+  );
+
+  // ------------------------------ cores ------------------------------
+  logic [CORE_COUNT-1:0] core_sOUT;
+  logic [IndexDepth-1:0] core_wr_index;
+  logic core_update;
+
+  // Clearing walks idx directly; running writes back the delayed index.
+  assign core_wr_index = clearing ? idx[IndexDepth-1:0] : idx_d;
+  assign core_update = (state == StRun) && stage1_valid;
+{self.generate_cores(interface.core_count)}
+  // ------------------------------ spike outputs ------------------------------
+  // Core c owns neurons [c * NeuronsPerCore, (c + 1) * NeuronsPerCore), which
+  // is the same mapping picture_sorter.py packs the image for.
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      sOUTs <= '0;
+    end else if (accept_start) begin
+      // Clear up front so a partially finished pass can never be mistaken for
+      // a result; every neuron is written again before done rises.
+      sOUTs <= '0;
+    end else if (core_update) begin
+{self.generate_spike_writeback(interface.core_count)}    end
+  end
 
 endmodule
 """

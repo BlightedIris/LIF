@@ -35,10 +35,23 @@ module decay_calc #(
   logic signed [POTENTIAL_DEPTH:0] refractory_voltage;
   logic signed [POTENTIAL_DEPTH:0] base_voltage;
 
-  assign sOUT = (membrane_v >= threshold);
-  assign decayed_voltage = seed - ((seed - gate) >> decay) + bias;
-  assign refractory_voltage = seed + ((gate - seed) >> refractory_power) + bias;
-  assign base_voltage = (seed < gate) ? refractory_voltage : decayed_voltage;
+  // weight_in and bias are two's complement: decay_proto accumulated sign
+  // extended weights into weight_in, and the bias field is signed in the
+  // record. Reading them as unsigned here would undo all of that.
+  logic signed [POTENTIAL_DEPTH-1:0] weight_signed;
+  logic signed [BIAS_DEPTH-1:0] bias_signed;
+  logic signed [POTENTIAL_DEPTH:0] integrated;
+
+  assign weight_signed = weight_in;
+  assign bias_signed = bias;
+
+  assign sOUT = (membrane_v >= $signed({1'b0, threshold}));
+  // The shifts stay logical: both differences are non-negative in the branch
+  // that uses them, because base_voltage picks on seed against gate.
+  assign decayed_voltage = seed - ((seed - gate) >> decay) + bias_signed;
+  assign refractory_voltage = seed + ((gate - seed) >> refractory_power) + bias_signed;
+  assign base_voltage = (seed < $signed({1'b0, gate})) ? refractory_voltage : decayed_voltage;
+  assign integrated = base_voltage + weight_signed;
   assign final_potential = membrane_v;
 
   always_ff @(posedge clk) begin
@@ -51,14 +64,17 @@ module decay_calc #(
       membrane_v <= '0;
       valid_o    <= '0;
     end else begin
-      if (seed < 0) begin
-        membrane_v <= '0;
-      end else if (seed > threshold) begin
+      if (seed > $signed({1'b0, threshold})) begin
         // Reset by subtraction: the spike was visible on sOUT for one
         // cycle, carry the surplus into the next integration window.
         membrane_v <= seed - threshold;
+      end else if (integrated < 0) begin
+        // Inhibition can drive the sum under; the membrane floors at rest
+        // rather than going negative, which keeps final_potential a plain
+        // unsigned value the record can store and read back.
+        membrane_v <= '0;
       end else begin
-        membrane_v <= base_voltage + weight_in;
+        membrane_v <= integrated;
       end
       valid_o <= 1;
     end

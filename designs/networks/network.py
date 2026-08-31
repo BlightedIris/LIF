@@ -239,9 +239,11 @@ class Network(_Network):
         weight_files = []
         for index, layer in enumerate(self.interface.layers):
             weight_files.append(layer.split_weights(weights_dir, layer_index=index))
+            # Named after the module it holds: verilator's library search and
+            # Quartus both find a module by its file name.
             layer_files.append(
                 layer.create_layer_file(
-                    export_path=layers_dir / f"layer_{index}.sv",
+                    export_path=layers_dir / f"{layer.module_name(index)}.sv",
                     layer_index=index,
                     weights=weights_dir,
                 )
@@ -270,14 +272,25 @@ class Network(_Network):
         generated layers can just name `input_layer`, `neuron_calc` and the
         rest without knowing where they sit in the tree.
         """
+        # designs/layers holds no RTL any more - the layer modules are all
+        # generated, and land in the export directory instead.
         designs = Path(__file__).resolve().parent.parent
         return [
-            designs / "layers",
             designs / "io",
             designs / "neurons" / "components",
             designs / "neurons" / "neuron",
             designs / "neurons" / "input_neuron",
         ]
+
+    def source_files(self) -> list[Path]:
+        """Every hand written .sv the generated design instantiates.
+
+        Quartus wants an explicit file list rather than a search path, and it
+        is the more honest thing to hand a simulator too.
+        """
+        return sorted(
+            path for directory in self.source_dirs() for path in directory.glob("*.sv")
+        )
 
     def _network_source(self, network_name: str) -> str:
         hookups = self._hookups()

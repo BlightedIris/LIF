@@ -49,7 +49,12 @@ def build(generated, build_dir: Path, timeout: int = 900) -> Path:
     # harness.cpp includes the generated header by bare name, so the build
     # directory has to be on the compiler's include path.
     cmd += ["-CFLAGS", f"-I{build_dir.as_posix()}"]
-    cmd += [generated.network.as_posix(), HARNESS.as_posix()]
+    cmd += [generated.network.as_posix()]
+    # The generated layer modules are passed explicitly rather than left to the
+    # library search, so their file names never have to match their module
+    # names for the build to work.
+    cmd += [Path(path).as_posix() for path in generated.layers]
+    cmd += [HARNESS.as_posix()]
 
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0:

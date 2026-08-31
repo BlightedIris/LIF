@@ -1,20 +1,3 @@
-// Refreshes the input layer's pixel buffer from a host program.
-//
-// Deliberately transport agnostic: it consumes a plain valid/ready stream of
-// already packed bram words and writes them sequentially into the buffer.
-// Whatever carries the bytes in (USB, UART, JTAG) only has to present one
-// ADDR_WIDTH word at a time, so the transport can be swapped without touching
-// the layer. designs/io/picture_sorter.py produces exactly this word order.
-//
-// Protocol:
-//   pulse load_start                 -> busy rises, write pointer clears,
-//                                       image_valid drops
-//   drive in_valid/in_data while     -> each accepted word lands at the next
-//   in_ready is high                    address
-//   after ADDR_COUNT words           -> busy falls, image_valid rises
-//
-// image_valid stays high until the next load_start, so the layer can tell the
-// difference between "no image yet" and "image ready to run".
 module image_loader #(
     parameter int ADDR_COUNT,
     parameter int ADDR_WIDTH,

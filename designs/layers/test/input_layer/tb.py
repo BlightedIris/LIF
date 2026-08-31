@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -213,26 +215,74 @@ class TestGeneration(unittest.TestCase):
             layer.create_layer_file(export, layer_index=0)
             source = export.read_text()
 
-        self.assertIn("module layer_0", source)
-        self.assertIn("input_layer #(", source)
-        self.assertIn(f".NEURON_COUNT({NEURON_COUNT})", source)
-        self.assertIn(".CORE_COUNT(2)", source)
-        self.assertIn(f".THRESHOLD({INPUT_RANGE})", source)
+        # The whole module is emitted now, not a wrapper around a hand written
+        # one, so the parameters appear as declarations rather than overrides.
+        self.assertIn("module input_layer #(", source)
+        self.assertIn(f"parameter int NEURON_COUNT = {NEURON_COUNT}", source)
+        self.assertIn("parameter int CORE_COUNT = 2", source)
+        self.assertIn(f"parameter int THRESHOLD = {INPUT_RANGE}", source)
         self.assertIn("endmodule", source)
 
-    def test_wrapper_hides_the_padding_neurons(self):
-        # The instance is built with the padded count, but the module the
-        # network sees still has exactly one output per real pixel.
+    def test_the_init_data_path_is_quoted(self):
+        # `parameter string INIT_DATA = <path>` without quotes will not parse.
+        layer = make_layer(core_count=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / "input_layer.sv"
+            layer.create_layer_file(export, layer_index=0, weights=Path(tmp) / "w")
+            source = export.read_text()
+
+        self.assertIn(
+            f'parameter string INIT_DATA = "{(Path(tmp) / "w" / "layer_0" / "image.memh").as_posix()}"',
+            source,
+        )
+
+    def test_the_module_is_built_at_the_padded_width(self):
+        # The module itself knows nothing about padding: it is simply built
+        # with the rounded up neuron count so its cores divide evenly.
         layer = make_layer(core_count=3)
         with tempfile.TemporaryDirectory() as tmp:
-            export = Path(tmp) / "layer_0.sv"
+            export = Path(tmp) / "input_layer.sv"
             layer.create_layer_file(export, layer_index=0)
             source = export.read_text()
 
-        self.assertIn(f"output logic [{NEURON_COUNT - 1}:0] sOUTs", source)
-        self.assertIn(f".NEURON_COUNT({layer.padded_neuron_count})", source)
-        self.assertIn(f"logic [{layer.padded_neuron_count - 1}:0] padded_sOUTs;", source)
-        self.assertIn(f"assign sOUTs = padded_sOUTs[{NEURON_COUNT - 1}:0];", source)
+        self.assertIn(f"parameter int NEURON_COUNT = {layer.padded_neuron_count}", source)
+        self.assertIn("output logic [NEURON_COUNT-1:0] sOUTs", source)
+
+    def test_the_network_slices_the_padding_back_off(self):
+        # The extra neurons are hidden where the layer is wired in, so the
+        # design stays one module per layer rather than gaining a wrapper.
+        layer = make_layer(core_count=3)
+        hookup = layer.instantiate_layer(index=0)
+
+        self.assertIn(
+            f"logic [{layer.padded_neuron_count - 1}:0] layer_0_padded;",
+            hookup.declarations,
+        )
+        self.assertIn(
+            f"logic [{NEURON_COUNT - 1}:0] layer_0_spikes;", hookup.declarations
+        )
+        self.assertIn(
+            f"assign layer_0_spikes = layer_0_padded[{NEURON_COUNT - 1}:0];",
+            hookup.declarations,
+        )
+        self.assertIn(f".NEURON_COUNT({layer.padded_neuron_count})", hookup.instantiation)
+        self.assertEqual(hookup.neuron_count, NEURON_COUNT)
+
+    def test_every_core_is_written_out_rather_than_generated(self):
+        # Quartus will not elaborate genvar, so the cores are unrolled here.
+        layer = make_layer(core_count=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / "input_layer.sv"
+            layer.create_layer_file(export, layer_index=0)
+            code = "\n".join(
+                line.split("//", 1)[0] for line in export.read_text().splitlines()
+            )
+
+        self.assertNotIn("genvar", code)
+        self.assertNotIn("generate", code)
+        self.assertEqual(code.count(") core_"), 2)
+        self.assertIn("sOUTs[0*NeuronsPerCore+idx_d] <= core_sOUT[0];", code)
+        self.assertIn("sOUTs[1*NeuronsPerCore+idx_d] <= core_sOUT[1];", code)
 
     def test_blank_image_covers_the_padded_buffer(self):
         layer = make_layer(core_count=3)
@@ -265,6 +315,62 @@ class TestGeneration(unittest.TestCase):
         self.assertIn(
             f"input logic [{layer.interface.address_width - 1}:0] load_data,", ports
         )
+
+
+class TestGeneratedRtl(unittest.TestCase):
+    """Build the module this layer generates and run tb.cpp against it.
+
+    tb.cpp used to sit beside a hand written input_layer.sv. Now that the
+    module is emitted from python there is nothing for the CI runner to pick
+    up on its own, so the bench is driven from here instead - the RTL still
+    gets exercised, it is just generated first.
+
+    The defaults baked into the generated module are exactly the parameters
+    tb.cpp expects (4 neurons over 2 cores, 8 bit pixels, 36 bit words), so
+    nothing has to be overridden on the command line.
+    """
+
+    BENCH = Path(__file__).parent / "tb.cpp"
+
+    @classmethod
+    def setUpClass(cls):
+        if shutil.which("verilator") is None:
+            raise unittest.SkipTest("verilator is not installed")
+
+    def test_generated_module_passes_the_rtl_bench(self):
+        layer = make_layer(core_count=2)
+        repo = Path(__file__).resolve().parents[4]
+        sources = [
+            repo / "designs" / "io",
+            repo / "designs" / "neurons" / "components",
+            repo / "designs" / "neurons" / "input_neuron",
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            module = layer.create_layer_file(tmp / "input_layer.sv", layer_index=0)
+
+            command = [
+                "verilator", "--cc", "--exe", "--build", "-j", "0", "-Wno-fatal",
+                "-Mdir", (tmp / "cpp").as_posix(),
+                "-CFLAGS", f"-I{tmp.as_posix()}",
+            ]
+            for directory in sources:
+                command += ["-y", directory.as_posix()]
+            command += [module.as_posix(), self.BENCH.as_posix()]
+
+            build = subprocess.run(command, capture_output=True, text=True, timeout=600)
+            self.assertEqual(
+                build.returncode, 0, build.stderr or build.stdout
+            )
+
+            run = subprocess.run(
+                [(tmp / "cpp" / "Vinput_layer").as_posix()],
+                capture_output=True, text=True, timeout=600,
+            )
+            output = (run.stdout or "") + (run.stderr or "")
+            self.assertEqual(run.returncode, 0, output)
+            self.assertIn("PASS", output)
 
 
 class TestLatencyEncode(unittest.TestCase):

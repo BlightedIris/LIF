@@ -52,6 +52,10 @@ def make_network(core_counts, seed: int = 0) -> Network:
     Quantised into the integer ranges the hardware fields actually hold, and
     scaled so every layer genuinely spikes - a network that never fires would
     match its reference trivially and prove nothing.
+
+    The spread is deliberately wide enough that a good fraction of the weights
+    come out negative, so the two's complement path is exercised rather than
+    just declared. test_the_weights_are_genuinely_signed holds that in place.
     """
     torch.manual_seed(seed)
     network = Network(
@@ -67,10 +71,10 @@ def make_network(core_counts, seed: int = 0) -> Network:
 
     with torch.no_grad():
         for layer in network.layers[1:]:
-            layer.linear.weights.data = (layer.linear.weights * 120).round()
+            layer.linear.weights.data = (layer.linear.weights * 600).round() + 8
             layer.linear.biases.data = (layer.linear.biases * 4).round()
             layer.neuron.gate.data = (layer.neuron.gate * 6).round()
-            layer.neuron.threshold.data = (layer.neuron.threshold * 30).round() + 20
+            layer.neuron.threshold.data = (layer.neuron.threshold * 60).round() + 30
             layer.neuron.decay.data = (layer.neuron.decay * 4).round() + 1
             layer.neuron.refractory_power.data = (
                 layer.neuron.refractory_power * 4
@@ -111,6 +115,71 @@ class TestCoreCounts(unittest.TestCase):
         self.assertEqual(network.core_counts, [2, 4, 2])
 
 
+def strip_comments(source: str) -> str:
+    """Drop // comments, so prose about genvar is not mistaken for genvar."""
+    return "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+
+
+def assert_no_generate_loop(case: unittest.TestCase, path: Path) -> None:
+    code = strip_comments(path.read_text())
+    for banned in ("genvar", "generate", "endgenerate"):
+        case.assertNotIn(banned, code, f"{path.name} uses {banned}")
+
+
+class TestSignedWeights(unittest.TestCase):
+    """Negative weights live in the same field, in two's complement.
+
+    The packing is unchanged - a weight is still 8 bits - so the only thing
+    that differs is that the top bit now carries the sign, at the cost of one
+    bit of magnitude.
+    """
+
+    def test_the_weights_are_genuinely_signed(self):
+        # If this stops holding, every hardware comparison below is still
+        # passing but has quietly stopped covering the signed path.
+        network = make_network([1, 1, 1])
+        for index, layer in enumerate(network.layers[1:], start=1):
+            weights = [
+                weight
+                for record in layer._records()
+                for _, weight in record.synapses
+            ]
+            with self.subTest(layer=index):
+                self.assertTrue(any(weight < 0 for weight in weights))
+                self.assertTrue(any(weight > 0 for weight in weights))
+
+    def test_negative_weights_round_trip_through_the_file(self):
+        network = make_network([1, 1, 1])
+        layer = network.layers[1]
+        width = HiddenLayer.B_WEIGHT
+
+        for record in layer._records()[:8]:
+            words = layer._words(record)
+            pairs = record.synapses or [(0, 0)]
+            for i in range(0, len(pairs), 2):
+                word = words[3 + i // 2]
+                stored = (word >> 28) & ((1 << width) - 1)
+                # Decode the field the way decay_proto sign extends it.
+                if stored >= 1 << (width - 1):
+                    stored -= 1 << width
+                self.assertEqual(stored, pairs[i][1])
+
+    def test_the_field_width_did_not_change(self):
+        # The ask was explicitly to keep the layout and spend a bit of
+        # magnitude instead, so a weight word is still 36 bits of
+        # weight/index/weight/index.
+        self.assertEqual(HiddenLayer.B_WEIGHT, 8)
+        self.assertEqual(HiddenLayer.B_INDEX, 10)
+        self.assertEqual(
+            2 * (HiddenLayer.B_WEIGHT + HiddenLayer.B_INDEX), HiddenLayer.B_ENTRY
+        )
+
+    def test_quantisation_saturates_at_the_signed_limits(self):
+        self.assertEqual(HiddenLayer.clamp_signed(1000, 8), 127)
+        self.assertEqual(HiddenLayer.clamp_signed(-1000, 8), -128)
+        self.assertEqual(HiddenLayer.clamp_signed(-1, 8), -1)
+
+
 class TestGeneration(unittest.TestCase):
     """What lands on disk, without going near verilator."""
 
@@ -119,13 +188,43 @@ class TestGeneration(unittest.TestCase):
 
     def test_writes_a_module_per_layer_and_a_top(self):
         with tempfile.TemporaryDirectory() as tmp:
-            generated = self.generate([1, 2, 2], tmp)
+            network = make_network([1, 2, 2])
+            generated = network.generate_network(Path(tmp), "network")
 
             self.assertTrue(generated.network.exists())
             self.assertEqual(len(generated.layers), 3)
-            for index, path in enumerate(generated.layers):
+            for index, (layer, path) in enumerate(
+                zip(network.interface.layers, generated.layers)
+            ):
                 self.assertTrue(path.exists())
-                self.assertIn(f"module layer_{index}", path.read_text())
+                module = layer.module_name(index)
+                self.assertIn(f"module {module}", path.read_text())
+                # Named after the module it holds, because that is how both
+                # verilator's library search and Quartus find it.
+                self.assertEqual(path.stem, module)
+
+    def test_nothing_generated_uses_a_generate_loop(self):
+        # Quartus will not elaborate genvar, so every repeated instance has to
+        # be written out by the python side instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            generated = self.generate([5, 5, 5], tmp)
+
+            for path in [generated.network, *generated.layers]:
+                assert_no_generate_loop(self, Path(path))
+
+    def test_hand_written_rtl_is_free_of_generate_loops_too(self):
+        for path in make_network(1).source_files():
+            assert_no_generate_loop(self, path)
+
+    def test_every_core_is_written_out_individually(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            network = make_network([5, 7, 3])
+            generated = network.generate_network(Path(tmp), "network")
+
+            # The input layer's cores, then each hidden layer's.
+            self.assertEqual(generated.layers[0].read_text().count(") core_"), 5)
+            self.assertEqual(generated.layers[1].read_text().count(") core_"), 7)
+            self.assertEqual(generated.layers[2].read_text().count(") core_"), 3)
 
     def test_weights_are_split_per_core(self):
         with tempfile.TemporaryDirectory() as tmp:

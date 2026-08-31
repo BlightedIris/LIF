@@ -229,14 +229,28 @@ class HiddenLayer(_Layer):
 
     @staticmethod
     def clamp(value, width: int) -> int:
-        """Fit a trained value into its field.
+        """Fit a trained value into an unsigned field.
 
-        Clamping rather than masking on purpose: the hardware reads every one
-        of these as unsigned, so wrapping a negative weight round to 255 would
-        turn the strongest inhibitory synapse into the strongest excitatory
-        one. Saturating at least keeps the sign of the mistake.
+        For the quantities where a negative value means nothing: a threshold, a
+        gate level, a shift amount. Saturating rather than wrapping, so a
+        nonsense input stays nonsense in the same direction.
         """
         return max(0, min(int(value), (1 << width) - 1))
+
+    @staticmethod
+    def clamp_signed(value, width: int) -> int:
+        """Fit a trained value into a two's complement field.
+
+        The field keeps its width - a weight is still 8 bits, an index still
+        10 - so the packing is unchanged. What changes is that the top bit now
+        carries the sign, which costs one bit of magnitude: an 8 bit weight
+        holds -128 to 127 rather than 0 to 255.
+
+        _words masks the result to the field width, and masking a negative int
+        in python is exactly two's complement, so nothing else has to know.
+        """
+        limit = 1 << (width - 1)
+        return max(-limit, min(int(value), limit - 1))
 
     def _records(self) -> list[NeuronRecord]:
         """Decode this layer's trained parameters into hardware records."""
@@ -279,7 +293,7 @@ class HiddenLayer(_Layer):
         for neuron_idx in range(self.interface.neuron_count):
             row = weights[neuron_idx]
             synapses = [
-                (int(source), self.clamp(row[source].item(), self.B_WEIGHT))
+                (int(source), self.clamp_signed(row[source].item(), self.B_WEIGHT))
                 for source in row.nonzero(as_tuple=True)[0].tolist()
             ]
 
@@ -291,7 +305,7 @@ class HiddenLayer(_Layer):
                 synapses += [
                     (
                         self.interface.in_features + int(source),
-                        self.clamp(inhib_row[source].item(), self.B_WEIGHT),
+                        self.clamp_signed(inhib_row[source].item(), self.B_WEIGHT),
                     )
                     for source in inhib_row.nonzero(as_tuple=True)[0].tolist()
                 ]
@@ -304,7 +318,7 @@ class HiddenLayer(_Layer):
                     threshold=self.clamp(
                         self.neuron.threshold[neuron_idx].item(), self.B_THRESHOLD
                     ),
-                    bias=self.clamp(biases[neuron_idx].sum().item(), self.B_BIAS),
+                    bias=self.clamp_signed(biases[neuron_idx].sum().item(), self.B_BIAS),
                     decay=self.clamp(self.neuron.decay[neuron_idx].item(), self.B_DECAY),
                     refractory_period=self.clamp(
                         self.neuron.refractory_power[neuron_idx].item(),
@@ -432,6 +446,12 @@ class HiddenLayer(_Layer):
                 )
                 new = base + weight_sum
 
+                # Weights and bias are signed, so the sum can go under. The
+                # membrane floors at rest rather than going negative, which is
+                # what decay_calc.sv does and what keeps the stored potential
+                # a plain unsigned value.
+                new = max(0, new)
+
             new &= mask
             out_spikes.append(int(new >= record.threshold))
             new_potentials.append(new)
@@ -441,8 +461,22 @@ class HiddenLayer(_Layer):
     # ------------------------------------------------------------------
     # generation
     # ------------------------------------------------------------------
+    def module_name(self, layer_index: int = 0) -> str:
+        """What the generated module is called.
+
+        One module per layer, because two hidden layers rarely have the same
+        width or the same weights. The file is named to match, since both
+        verilator's library search and Quartus find modules by file name.
+        """
+        return f"layer_{layer_index}"
+
     def generate_cores(self, weights_dir: Path, layer_index: int) -> str:
-        """Instantiate one neuron_calc per core, each with its own slice."""
+        """Instantiate one neuron_calc per core, each with its own slice.
+
+        Written out one by one rather than with a generate loop: Quartus does
+        not accept genvar, and the cores differ anyway once the neurons do not
+        divide evenly.
+        """
         proto = self.interface.decay_proto
         weights_dir = Path(weights_dir) / f"layer_{layer_index}"
         address_counts = self.core_address_counts()
