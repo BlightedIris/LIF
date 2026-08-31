@@ -3,7 +3,6 @@ description: Does the complete flow from linting to testing
 steps:
   - task: lint
     config:
-      format: True
       fail-on-warning: False
       verbose: False
       fix-warnings: True

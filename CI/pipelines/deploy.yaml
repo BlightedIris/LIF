@@ -1,8 +1,8 @@
 title: Deploy Pipeline
 description: >
-  Everything, in order, from source to a board with a bitstream on it: lint and
-  format, run every test bench, train the network, check the trained network
-  still matches its reference model, synthesise it, and flash it.
+  Everything, in order, from source to a board with a bitstream on it: lint,
+  run every test bench, train the network, check the trained network still
+  matches its reference model, synthesise it, and flash it.
 
   The first two steps run per module. The rest act on the design as a whole, so
   they run once, after every module has passed, and stop at the first failure -
@@ -14,10 +14,8 @@ description: >
   the Quartus project without compiling it.
 steps:
   # ---------------------------------------------------------------- verify
-  # format is folded into lint: the linter formats first, then checks.
   - task: lint
     config:
-      format: True
       fail-on-warning: False
       verbose: False
       fix-warnings: True

@@ -3,7 +3,6 @@ description: Formats and lints files without building anything
 steps:
   - task: lint
     config:
-      format: True
       fail-on-warning: False
       verbose: False
       fix-warnings: True

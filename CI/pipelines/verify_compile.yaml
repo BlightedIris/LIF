@@ -3,7 +3,6 @@ description: Verifies files and if everything is OK, compiles them
 steps:
   - task: lint
     config:
-      format: True
       fail-on-warning: False
       verbose: False
       fix-warnings: True

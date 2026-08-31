@@ -37,7 +37,7 @@ commit or a deploy.
 
 | step | scope | what it does |
 | --- | --- | --- |
-| `lint` | module | formats, then lints every RTL file |
+| `lint` | module | lints every RTL file |
 | `test` | module | builds and runs every test bench |
 | `train` | project | trains on MNIST, quantises, exports the RTL |
 | `test_trained` | project | simulates the export against the reference model, then measures accuracy |

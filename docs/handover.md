@@ -156,9 +156,9 @@ rest.
 | File | | What it is |
 | --- | --- | --- |
 | `CI/__main__.py` | changed | Adds task **scopes**. A task runs once per module by default; one that acts on the whole design sets `SCOPE = "project"` and runs once, after every per-module step passed, stopping at the first failure. `main()` now returns an exit code. |
-| `CI/pipelines/deploy.yaml` | **new** | lint/format → test → train → test_trained → synthesize → flash. The ordering is the point: nothing is synthesised that failed its tests, nothing is flashed that was not built. |
+| `CI/pipelines/deploy.yaml` | **new** | lint → test → train → test_trained → synthesize → flash. The ordering is the point: nothing is synthesised that failed its tests, nothing is flashed that was not built. |
 | `CI/tasks/test.py` | changed | Python benches can now ask for a longer `timeout` in their `tb.yaml`, which the network bench needs because it builds the design it generates. |
-| `ptsv/classes/utils/interface.py` | changed | The Python↔SV interface cross-check ignores whitespace. The lint step reformats the RTL, and comparing raw strings meant the very next step could not construct a `Neuron` against it. |
+| `ptsv/classes/utils/interface.py` | changed | The Python↔SV interface cross-check ignores whitespace, so however the RTL is laid out the comparison still holds. Comparing raw strings meant a reformat made every interface referencing that file stop matching. |
 
 ### RTL that changed behaviour
 
@@ -256,15 +256,6 @@ memory; and the USB-Blaster path end to end.
 ---
 
 ## Outstanding
-
-0. **`CI/styles/encephelopod.py` is missing and the formatter needs it.**
-   `daf2b92` deleted it, but `CI/tasks/lint.py:108` still does
-   `from CI.styles import encephelopod` whenever `format: True`. That is every
-   pipeline except `test` — `verify`, `main`, `verify_compile` and `deploy` all
-   die on the first file with `ModuleNotFoundError: No module named
-   'CI.styles'`. `-t lint` on its own is fine, because it defaults `format` to
-   False. Either restore the file (`git show f2404d5:CI/styles/encephelopod.py`)
-   or point `lint.py` at wherever the formatter now lives.
 
 1. **Quartus**: install it, add the udev rule, and fill in the two pin numbers
    (`clk`, `rst_n`) from your board's pin-out. `synthesize` stops with exactly

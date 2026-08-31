@@ -13,7 +13,6 @@ FAIL_ON_WARNING = False
 LINTABLE_FILES = [".sv", ".v"]
 FIX_WARNINGS = False
 FIX_ERRORS = False
-FORMAT = False
 
 DEFAULTS = {
     "tool" : TOOL,
@@ -21,8 +20,7 @@ DEFAULTS = {
     "fail-on-warning" : FAIL_ON_WARNING,
     "lintable_files" : LINTABLE_FILES,
     "fix-warnings": FIX_WARNINGS,
-    "fix-errors" : FIX_ERRORS,
-    "format" : FORMAT
+    "fix-errors" : FIX_ERRORS
 }
 
 def get_stats(problems):
@@ -104,10 +102,6 @@ def entry(file: Path, config: dict = DEFAULTS):
         return True
 
     elif check_valid_file_type(file, LINTABLE_FILES):
-        if config['format']:
-            from CI.styles import encephelopod
-            encephelopod.format(file, inplace=True)
-
         try:
             outcome = lint_file(file, config=config)
             outcomes.append(outcome)
