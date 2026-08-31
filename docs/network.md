@@ -172,6 +172,15 @@ trained weights mean anything in hardware:
   take the scaling factor; `decay` and `refractory_power` do not, because they
   are shift amounts.
 
+## Getting it onto hardware
+
+`designs/networks/quartus.py` turns a generated network into a Quartus project
+- device, explicit source list, clock constraint and a top level that brings
+the design out to two pins. Everything else travels over the board's
+USB-Blaster through `designs/io/jtag_image_source.sv`, and `host/` is the
+program that drives it. `docs/quartus.md` walks through installing the tools,
+filling in the two pins, building and sending images.
+
 ## Known limits
 
 - **Weights are signed 8 bit**, in two's complement, in the same field they

@@ -89,9 +89,9 @@ if __name__ == '__main__':
         "-f", "--file",
         type=str,
         required=False,
-        default=["designs"],
+        default=["designs", "host"],
         nargs="+",
-        help="The files to execute the workflow on. Can be a directory and it will be processed recursively. Defaults to designs."
+        help="The files to execute the workflow on. Can be a directory and it will be processed recursively. Defaults to designs and host."
     )
 
     argparse.add_argument(
