@@ -26,7 +26,7 @@ CI to be ran using:
 where workflow is the name of the file to be used. The file needs to exist inside pipelines.
 Single tasks can be run with `-t`:
 `uv run python -m CI -t {task}`
-`-f` defaults to `designs`, so the bare `-t test` builds and runs every test bench in the tree.
+`-f` defaults to `designs host`, so the bare `-t test` builds and runs every test bench in the tree - the design's, and the host program's.
 
 # Testing
 Each module keeps its tests in `module_dir/test/<module_name>/`:
