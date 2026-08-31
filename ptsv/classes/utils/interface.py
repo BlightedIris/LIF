@@ -107,7 +107,7 @@ class _Interface:
         module_name: str = ""
 
         if self.sv:
-            lines = open(self.sv).read().splitlines()
+            lines = Path(self.sv).read_text().splitlines()
             module_name = self.sv.stem
             for line in lines:
                 if "parameter" in line:

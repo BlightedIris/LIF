@@ -4,7 +4,7 @@ from pathlib import Path
 
 import torch
 
-from designs.layers.hidden_layer import HiddenLayer, HiddenLayerInterface
+from designs.layers.hidden_layer import HiddenLayer, HiddenLayerInterface, TooManySources
 
 IN_FEATURES = 6
 NEURON_COUNT = 4
@@ -79,6 +79,50 @@ class TestForward(unittest.TestCase):
         self.assertEqual(new_potential.shape, (1, NEURON_COUNT))
 
 
+class TestCoreSplit(unittest.TestCase):
+    """How a layer shares its neurons out over its cores.
+
+    Nothing here has to divide neatly: a hidden layer hands the remainder to
+    the first cores, so the widest core is at most one neuron bigger than the
+    narrowest.
+    """
+
+    def test_default_is_one_core(self):
+        self.assertEqual(make_layer().core_count, 1)
+        self.assertEqual(make_layer().neurons_per_core, [NEURON_COUNT])
+
+    def test_even_split(self):
+        layer = make_layer(neuron_count=10, core_count=5)
+        self.assertEqual(layer.neurons_per_core, [2, 2, 2, 2, 2])
+        self.assertEqual(
+            layer.core_ranges, [(0, 2), (2, 4), (4, 6), (6, 8), (8, 10)]
+        )
+
+    def test_uneven_split_gives_the_remainder_to_the_first_cores(self):
+        layer = make_layer(neuron_count=10, core_count=3)
+        self.assertEqual(layer.neurons_per_core, [4, 3, 3])
+        self.assertEqual(layer.core_ranges, [(0, 4), (4, 7), (7, 10)])
+
+    def test_split_covers_every_neuron_exactly_once(self):
+        for cores in range(1, 8):
+            layer = make_layer(neuron_count=7, core_count=cores)
+            covered = [n for start, stop in layer.core_ranges for n in range(start, stop)]
+            self.assertEqual(covered, list(range(7)), f"{cores} cores")
+
+    def test_set_core_count_after_construction(self):
+        layer = make_layer(neuron_count=10)
+        layer.set_core_count(4)
+        self.assertEqual(layer.core_count, 4)
+        self.assertEqual(layer.neurons_per_core, [3, 3, 2, 2])
+
+    def test_rejects_impossible_core_counts(self):
+        with self.assertRaises(ValueError):
+            make_layer(neuron_count=4, core_count=0)
+        with self.assertRaises(ValueError):
+            # A core with no neurons would build a zero-width memory.
+            make_layer(neuron_count=4, core_count=5)
+
+
 class TestCreateWeightFile(unittest.TestCase):
     """The packing must match decay_proto.sv's protocol contract:
     word 0: { potential(24), pad, synapse_count(12) }
@@ -90,6 +134,10 @@ class TestCreateWeightFile(unittest.TestCase):
     def setUp(self):
         self.layer = make_layer(neuron_count=2)
         with torch.no_grad():
+            # Open the mask right up: this test is about the packing, and the
+            # random connection mask would otherwise decide which synapses
+            # survive.
+            self.layer.linear.mask.fill_(1.0)
             self.layer.linear.weights.zero_()
             # neuron 0: 3 synapses -> 2 weight words (last one padded)
             self.layer.linear.weights[0, 1] = 10
@@ -139,6 +187,250 @@ class TestCreateWeightFile(unittest.TestCase):
         self.assertEqual(words[6], (8 << 18) | 200)
         self.assertEqual(words[7], (4 << 24) | (2 << 12) | 2)
         self.assertEqual(words[8], (5 << 28) | (0 << 18) | (7 << 10) | 2)
+
+    def test_connection_mask_is_applied(self):
+        # forward() multiplies the weights by the mask every call, so a masked
+        # off weight must not reach the hardware either.
+        with torch.no_grad():
+            self.layer.linear.mask[0, 4] = 0.0
+        records = self.layer._records()
+        self.assertEqual([index for index, _ in records[0].synapses], [1, 5])
+        self.assertEqual(records[0].synapse_count, 2)
+
+    def test_negative_weights_saturate_rather_than_wrap(self):
+        # The hardware reads weights as unsigned, so wrapping would turn the
+        # strongest inhibitory synapse into the strongest excitatory one.
+        with torch.no_grad():
+            self.layer.linear.weights[0, 1] = -1
+            self.layer.linear.weights[0, 4] = 9999
+        records = self.layer._records()
+        weights = dict(records[0].synapses)
+        self.assertEqual(weights[1], 0)
+        self.assertEqual(weights[4], 255)
+
+    def test_neuron_with_no_synapses_still_gets_a_weight_word(self):
+        # decay_proto consumes exactly one weight entry when connection_count
+        # is zero, so the record has to supply one or the next neuron's header
+        # gets eaten.
+        with torch.no_grad():
+            self.layer.linear.weights.zero_()
+        records = self.layer._records()
+        self.assertEqual(records[0].synapse_count, 0)
+        self.assertEqual(records[0].word_count, 4)
+        self.assertEqual(len(self.layer._words(records[0])), 4)
+
+    def test_inhibition_synapses_sit_above_the_previous_layer(self):
+        layer = make_layer(neuron_count=2, inhibition=True)
+        with torch.no_grad():
+            layer.linear.mask.fill_(1.0)
+            layer.linear.weights.zero_()
+            layer.linear.weights[0, 3] = 5
+            layer.inhib.zero_()
+            layer.inhib[0, 1] = 9
+
+        self.assertEqual(layer.spike_count, IN_FEATURES + 2)
+        records = layer._records()
+        # index 3 is the previous layer's neuron 3; IN_FEATURES + 1 is this
+        # layer's own neuron 1 feeding back.
+        self.assertEqual(records[0].synapses, [(3, 5), (IN_FEATURES + 1, 9)])
+
+    def test_rejects_more_sources_than_an_index_can_address(self):
+        layer = make_layer(neuron_count=2, in_features=2000)
+        with self.assertRaises(TooManySources):
+            layer._records()
+
+
+class TestSplitWeights(unittest.TestCase):
+    """Cutting the weight file up per core.
+
+    A core's memory only holds the records for its own neurons, so the split
+    files together have to be exactly the whole layer file, in the same order
+    the spike outputs are concatenated in.
+    """
+
+    def setUp(self):
+        self.layer = make_layer(neuron_count=10, in_features=8, core_count=3)
+        with torch.no_grad():
+            self.layer.linear.mask.fill_(1.0)
+            self.layer.linear.weights.copy_(
+                torch.arange(80, dtype=torch.float32).reshape(10, 8) % 7 + 1
+            )
+
+    def test_pieces_rebuild_the_whole_layer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            whole = Path(tmp) / "whole.memh"
+            self.layer.create_weight_file(whole)
+            paths = self.layer.split_weights(Path(tmp), layer_index=2)
+
+            joined = "".join(path.read_text() for path in paths)
+            self.assertEqual(joined, whole.read_text())
+
+    def test_one_file_per_core_in_a_layer_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self.layer.split_weights(Path(tmp), layer_index=2)
+            self.assertEqual(len(paths), 3)
+            self.assertEqual(
+                [path.name for path in paths],
+                ["core_0.hex", "core_1.hex", "core_2.hex"],
+            )
+            self.assertEqual(paths[0].parent.name, "layer_2")
+
+    def test_address_counts_match_the_files_on_disk(self):
+        # Each count is the ADDR_COUNT its core's bram is built with, so a
+        # disagreement means the core reads past its own records.
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self.layer.split_weights(Path(tmp))
+            lines = [len(path.read_text().splitlines()) for path in paths]
+        self.assertEqual(lines, self.layer.core_address_counts())
+
+    def test_a_core_holds_only_its_own_neurons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self.layer.split_weights(Path(tmp))
+            records = self.layer._records()
+            for (start, stop), path in zip(self.layer.core_ranges, paths):
+                expected = [
+                    word
+                    for record in records[start:stop]
+                    for word in self.layer._words(record)
+                ]
+                actual = [
+                    int(line, 16) for line in path.read_text().splitlines()
+                ]
+                self.assertEqual(actual, expected)
+
+    def test_uneven_split_still_rebuilds_the_whole(self):
+        layer = make_layer(neuron_count=7, in_features=8, core_count=4)
+        with torch.no_grad():
+            layer.linear.mask.fill_(1.0)
+            layer.linear.weights.fill_(3.0)
+        self.assertEqual(layer.neurons_per_core, [2, 2, 2, 1])
+        with tempfile.TemporaryDirectory() as tmp:
+            whole = Path(tmp) / "whole.memh"
+            layer.create_weight_file(whole)
+            paths = layer.split_weights(Path(tmp))
+            joined = "".join(path.read_text() for path in paths)
+            self.assertEqual(joined, whole.read_text())
+
+
+class TestReferenceStep(unittest.TestCase):
+    """The integer twin of decay_calc.sv.
+
+    Pinned to designs/neurons/neuron/test/neuron_calc/init.memh, which the RTL
+    test bench already checks the hardware against: same record, same answer.
+    """
+
+    def make_pinned_layer(self):
+        layer = make_layer(neuron_count=2, in_features=6)
+        with torch.no_grad():
+            layer.linear.mask.fill_(1.0)
+            layer.linear.weights.zero_()
+            layer.linear.weights[0, 0] = 20
+            layer.linear.weights[0, 1] = 20
+            layer.linear.weights[1, 0] = 20
+            layer.linear.weights[1, 1] = 20
+            layer.linear.biases.zero_()
+            layer.neuron.gate.data = torch.tensor([256.0, 256.0])
+            layer.neuron.threshold.data = torch.tensor([100.0, 500.0])
+            layer.neuron.decay.data = torch.tensor([3.0, 3.0])
+            layer.neuron.refractory_power.data = torch.tensor([2.0, 2.0])
+        return layer
+
+    def test_matches_the_neuron_calc_bench(self):
+        layer = self.make_pinned_layer()
+        spikes, potentials = layer.reference_step([1, 1, 0, 0, 0, 0])
+        # seed 0 < gate 256, so it climbs by (256 - 0) >> 2 = 64, plus the two
+        # weights of 20: 104. That clears neuron 0's threshold but not
+        # neuron 1's, which is exactly what the RTL bench asserts.
+        self.assertEqual(potentials, [104, 104])
+        self.assertEqual(spikes, [1, 0])
+
+    def test_silent_inputs_still_drift_towards_the_gate(self):
+        layer = self.make_pinned_layer()
+        spikes, potentials = layer.reference_step([0, 0, 0, 0, 0, 0])
+        self.assertEqual(potentials, [64, 64])
+        self.assertEqual(spikes, [0, 0])
+
+    def test_reset_is_by_subtraction(self):
+        # A neuron that fired carries its surplus into the next step rather
+        # than dropping to zero, which is what keeps the rate proportional.
+        layer = self.make_pinned_layer()
+        spikes, potentials = layer.reference_step([1, 1, 0, 0, 0, 0], [150, 0])
+        self.assertEqual(potentials[0], 150 - 100)
+        self.assertEqual(spikes[0], 0)
+
+    def test_state_carries_between_steps(self):
+        layer = self.make_pinned_layer()
+        _, first = layer.reference_step([0] * 6)
+        _, second = layer.reference_step([0] * 6, first)
+        self.assertNotEqual(first, second)
+        self.assertTrue(all(value > 0 for value in second))
+
+
+class TestCreateLayerFile(unittest.TestCase):
+    def generate(self, layer, **kwargs):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "layer_1.sv"
+            layer.create_layer_file(
+                export_path=path, layer_index=1, weights=Path(tmp) / "weights", **kwargs
+            )
+            return path.read_text()
+
+    def test_one_core_instance_per_core(self):
+        layer = make_layer(neuron_count=10, core_count=3)
+        source = self.generate(layer)
+        for core in range(3):
+            self.assertIn(f") core_{core} (", source)
+        self.assertNotIn(") core_3 (", source)
+
+    def test_cores_own_contiguous_output_slices(self):
+        layer = make_layer(neuron_count=10, core_count=3)
+        source = self.generate(layer)
+        self.assertIn(".sOUTs(core_spikes[3:0])", source)
+        self.assertIn(".sOUTs(core_spikes[6:4])", source)
+        self.assertIn(".sOUTs(core_spikes[9:7])", source)
+
+    def test_module_name_follows_the_layer_index(self):
+        source = self.generate(make_layer())
+        self.assertIn("module layer_1 #(", source)
+
+    def test_addr_count_matches_the_weight_file(self):
+        layer = make_layer(neuron_count=10, core_count=3)
+        source = self.generate(layer)
+        for count in layer.core_address_counts():
+            self.assertIn(f".ADDR_COUNT({count}),", source)
+
+    def test_threshold_depth_matches_the_packing(self):
+        # decay_proto slices the threshold out of the low bits of word 1, so a
+        # THRESHOLD_DEPTH wider than B_THRESHOLD would eat into the gate.
+        layer = make_layer()
+        self.assertEqual(
+            layer.interface.decay_proto.THRESHOLD_DEPTH, HiddenLayer.B_THRESHOLD
+        )
+        self.assertIn(
+            f".THRESHOLD_DEPTH({HiddenLayer.B_THRESHOLD}),", self.generate(layer)
+        )
+
+    def test_inhibition_feeds_its_own_spikes_back(self):
+        plain = self.generate(make_layer())
+        self.assertIn("spikes  <= sINs;", plain)
+
+        recurrent = self.generate(make_layer(inhibition=True))
+        self.assertIn("spikes  <= {sOUTs, sINs};", recurrent)
+
+
+class TestInstantiateLayer(unittest.TestCase):
+    def test_hands_the_network_matching_signal_names(self):
+        layer = make_layer()
+        hookup = layer.instantiate_layer(index=2, source="layer_1_spikes")
+
+        self.assertEqual(hookup.module, "layer_2")
+        self.assertEqual(hookup.spikes, "layer_2_spikes")
+        self.assertEqual(hookup.neuron_count, NEURON_COUNT)
+        self.assertIn(f"logic [{NEURON_COUNT - 1}:0] layer_2_spikes;", hookup.declarations)
+        self.assertIn(".sINs(layer_1_spikes)", hookup.instantiation)
+        self.assertIn("layer_2 layer_2_inst (", hookup.instantiation)
+        # Only the input layer needs anything brought out to the top.
+        self.assertEqual(hookup.top_ports, [])
 
 
 if __name__ == "__main__":

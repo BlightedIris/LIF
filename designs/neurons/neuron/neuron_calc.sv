@@ -31,7 +31,13 @@ module neuron_calc #(
     parameter int INDEX_DEPTH,
 
     // WRITE_FIFO
-    parameter int WRITE_FIFO_DEPTH
+    // fifo_ptr counts in WRITE_FIFO_DEPTH-bit pointers, so it holds
+    // 2**WRITE_FIFO_DEPTH records before wrapping. Every array indexed by one
+    // of its pointers has to be that big or the pointer runs off the end of
+    // it once a core has more neurons than the array has slots.
+    parameter int WRITE_FIFO_DEPTH,
+
+    localparam int WriteFifoSlots = 1 << WRITE_FIFO_DEPTH
 ) (
     input logic clk,
     rst,
@@ -134,8 +140,8 @@ module neuron_calc #(
   // --------------------- record address fifo (write-back) ---------------------
   // store pulses one cycle after decay_proto consumed a record's first word,
   // so consumed_addr is that word's address and connection_count is decoded.
-  logic [WRITE_FIFO_DEPTH-1:0][AddrCountDepht-1:0] write_fifo_address;
-  logic [WRITE_FIFO_DEPTH-1:0][CONNECTION_DEPTH-1:0] write_fifo_conn;
+  logic [WriteFifoSlots-1:0][AddrCountDepht-1:0] write_fifo_address;
+  logic [WriteFifoSlots-1:0][CONNECTION_DEPTH-1:0] write_fifo_conn;
   logic [WRITE_FIFO_DEPTH-1:0] read_ptr;
   logic [WRITE_FIFO_DEPTH-1:0] write_ptr;
   logic full;
@@ -178,19 +184,19 @@ module neuron_calc #(
 
   // ------------------------ decoded record context fifo ------------------------
   logic [POTENTIAL_DEPTH - 1 : 0] ctxt_potential;
-  logic [WRITE_FIFO_DEPTH-1 : 0][POTENTIAL_DEPTH - 1 : 0] potential_store;
+  logic [WriteFifoSlots-1 : 0][POTENTIAL_DEPTH - 1 : 0] potential_store;
   logic [GATE_DEPTH - 1 : 0] ctxt_gate;
-  logic [WRITE_FIFO_DEPTH-1 : 0][GATE_DEPTH - 1 : 0] gate_store;
+  logic [WriteFifoSlots-1 : 0][GATE_DEPTH - 1 : 0] gate_store;
   logic [DECAY_DEPTH - 1 : 0] ctxt_decay;
-  logic [WRITE_FIFO_DEPTH-1 : 0][DECAY_DEPTH - 1 : 0] decay_store;
+  logic [WriteFifoSlots-1 : 0][DECAY_DEPTH - 1 : 0] decay_store;
   logic [REFRACTORY_POWER_DEPTH - 1 : 0] ctxt_refractory_power;
-  logic [WRITE_FIFO_DEPTH-1 : 0][REFRACTORY_POWER_DEPTH - 1 : 0] refractory_power_store;
+  logic [WriteFifoSlots-1 : 0][REFRACTORY_POWER_DEPTH - 1 : 0] refractory_power_store;
   logic [BIAS_DEPTH - 1 : 0] ctxt_bias;
-  logic [WRITE_FIFO_DEPTH-1 : 0][BIAS_DEPTH-1 : 0] bias_store;
+  logic [WriteFifoSlots-1 : 0][BIAS_DEPTH-1 : 0] bias_store;
   logic [THRESHOLD_DEPTH - 1 : 0] ctxt_threshold;
-  logic [WRITE_FIFO_DEPTH-1 : 0][THRESHOLD_DEPTH - 1 : 0] threshold_store;
+  logic [WriteFifoSlots-1 : 0][THRESHOLD_DEPTH - 1 : 0] threshold_store;
   logic [POTENTIAL_DEPTH - 1 : 0] ctxt_weight_sum;
-  logic [WRITE_FIFO_DEPTH-1 : 0][POTENTIAL_DEPTH - 1 : 0] weight_sum_store;
+  logic [WriteFifoSlots-1 : 0][POTENTIAL_DEPTH - 1 : 0] weight_sum_store;
   logic [WRITE_FIFO_DEPTH-1:0] read_ptr_ctxt;
   logic [WRITE_FIFO_DEPTH-1:0] write_ptr_ctxt;
   logic ctxt_data_valid;

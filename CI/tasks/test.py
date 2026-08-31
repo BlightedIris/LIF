@@ -125,6 +125,14 @@ def entry(file: Path, config: dict = DEFAULTS):
             return True
 
         logger.title(title=f"Testing {file.stem}", width=80)
+
+        # A python bench has no verilator parameters, but it can still ask for
+        # more time in its tb.yaml - the network bench builds the design it
+        # generates, which takes a good deal longer than a plain unit test.
+        test_config = load_test_config(test_dir / config["test-config"])
+        if test_config.get("timeout"):
+            config = config | {"timeout": test_config["timeout"]}
+
         return run_python_test(file, test_bench, config)
 
     logger.info("Checking tooling...")

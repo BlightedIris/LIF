@@ -80,11 +80,20 @@ class Neuron(_Neuron):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         v_above_gate = state > self.gate
 
+        # decay and refractory_power are shift amounts in the hardware
+        # (decay_calc.sv does `seed - ((seed - gate) >> decay)`), so the
+        # software twin has to divide by two to that power rather than by the
+        # value itself. It also keeps the divisor at 1 or above, which the
+        # plain division did not: decay is learnable and starts uniform on
+        # [0, 1), so it could reach zero and take the whole model to NaN.
+        decay = torch.pow(2.0, self.decay)
+        refractory_power = torch.pow(2.0, self.refractory_power)
+
         # Brancheless if-else to compute decayed voltage:
         v_decayed = torch.where(
             v_above_gate,
-            (state - (state - self.gate) / self.decay).clamp(min=self.gate),
-            state + (self.gate - state) / self.refractory_power,
+            (state - (state - self.gate) / decay).clamp(min=self.gate),
+            state + (self.gate - state) / refractory_power,
         )
 
         v_integrated = v_decayed + inp
