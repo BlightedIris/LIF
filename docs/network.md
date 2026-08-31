@@ -183,6 +183,22 @@ filling in the two pins, building and sending images.
 
 ## Known limits
 
+- **The trained model and the hardware are not the same neuron.** This is the
+  big one, and it is not a quantisation rounding problem. `Neuron.forward`
+  ends a timestep with `v_new = v_integrated * (1 - threshold)` - a
+  multiplicative decay applied on *every* step, whether or not the neuron
+  fired. `decay_calc.sv` instead carries the integrated value forward and
+  subtracts the threshold only on the step after it was crossed. Training
+  therefore optimises a different dynamical system from the one that gets
+  synthesised, and the weights do not mean the same thing on the other side.
+
+  Measured: one epoch reaches roughly 48% training accuracy in floating point
+  and 19% on the test set once exported. Making the weights signed moved that
+  by about a point, so the sign was not what was costing the accuracy - this
+  is. Fixing it means picking which model is correct and making the other
+  match; the hardware's rule is the conventional LIF one, so `Neuron.forward`
+  is the likelier thing to change.
+
 - **Weights are signed 8 bit**, in two's complement, in the same field they
   always occupied. The layout did not change - a weight word is still
   weight/index/weight/index in 36 bits - so the cost is one bit of magnitude:
