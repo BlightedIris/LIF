@@ -20,3 +20,4 @@ modules/
 # Deploy pipeline output: generated RTL, weights, the Quartus project
 # and the bitstream. All reproducible from a checkpoint.
 build/
+.claude
