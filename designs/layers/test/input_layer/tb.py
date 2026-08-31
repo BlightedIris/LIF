@@ -35,8 +35,17 @@ class TestConstructor(unittest.TestCase):
         self.assertEqual(layer.interface.neuron_count, NEURON_COUNT)
         self.assertEqual(layer.interface.input_value_range, INPUT_RANGE)
         self.assertEqual(layer.interface.sparsity, 1)
-        self.assertEqual(layer.linear.in_features, NEURON_COUNT)
-        self.assertEqual(layer.linear.out_features, NEURON_COUNT)
+        # An input neuron has no weights and no leak, so the layer carries
+        # neither a linear nor a Neuron - see the note in the constructor.
+        self.assertIsNone(layer.linear)
+        self.assertIsNone(layer.neuron)
+
+    def test_carries_no_unused_parameters(self):
+        # A MaskedLinear here would be a 784x784 matrix that never multiplies
+        # anything, trained by the optimiser and rounded on export to no
+        # effect. The layer should have nothing to train at all.
+        layer = make_layer(neuron_count=64)
+        self.assertEqual(list(layer.parameters()), [])
 
     def test_threshold_is_the_brightest_pixel(self):
         layer = make_layer()
@@ -87,13 +96,13 @@ class TestConstructor(unittest.TestCase):
         self.assertEqual(layer.padded_neuron_count, 15)
         self.assertEqual(layer.padding, 3)
 
-    def test_no_inhibition_is_zero_matrix(self):
-        layer = make_layer()
-        self.assertTrue(torch.all(layer.inhib == 0))
-
-    def test_inhibition_has_zero_diagonal(self):
+    def test_inhibition_is_not_modelled_here(self):
+        # The flag is accepted so the layer matches the others' constructor,
+        # but an input neuron has nothing to inhibit it: it only ever sees its
+        # own pixel.
         layer = make_layer(inhibition=True)
-        self.assertTrue(torch.all(layer.inhib.diagonal() == 0))
+        self.assertFalse(hasattr(layer, "inhib"))
+        self.assertEqual(list(layer.parameters()), [])
 
 
 class TestForward(unittest.TestCase):

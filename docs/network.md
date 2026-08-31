@@ -161,16 +161,26 @@ uv run python training/training_loop.py --epochs 1 --cores 2 --save model.pth
 uv run python training/training_loop.py --load model.pth --cores 5 --export-dir build
 ```
 
-Two things about training are worth knowing, because they decide whether
+Three things about training are worth knowing, because they decide whether
 trained weights mean anything in hardware:
 
+- **Loss.** `--loss rate` (the default) is cross entropy over spike counts.
+  The network is read out by counting spikes - `Network.classify`, the host
+  program and the training loop's own accuracy all agree on that - so that is
+  what the loss optimises. `ce-rate` applies cross entropy at every timestep
+  instead, which trains faster but encourages a network that spikes constantly.
+  `first-spike` scores by how early each class fired and only means anything
+  under latency encoding.
 - **Encoding.** `--encoding rate` (the default) drives training with the same
-  pixel accumulation the input layer does. The hardware has no way to latency
-  encode, so weights trained with `--encoding latency` will not transfer.
+  pixel accumulation the input layer does, by running the input layer itself
+  rather than reimplementing it. The hardware has no way to latency encode, so
+  weights trained with `--encoding latency` will not transfer.
 - **Quantisation.** `quantise()` rounds the floats into the hardware's integer
   fields. Weights, biases, gates and thresholds share the membrane's scale and
   take the scaling factor; `decay` and `refractory_power` do not, because they
-  are shift amounts.
+  are shift amounts. Those two are also rounded through a straight-through
+  estimator during training, so the model learns the integer shift it will be
+  exported with rather than a fractional one that cannot survive the trip.
 
 ## Getting it onto hardware
 
@@ -183,21 +193,16 @@ filling in the two pins, building and sending images.
 
 ## Known limits
 
-- **The trained model and the hardware are not the same neuron.** This is the
-  big one, and it is not a quantisation rounding problem. `Neuron.forward`
-  ends a timestep with `v_new = v_integrated * (1 - threshold)` - a
-  multiplicative decay applied on *every* step, whether or not the neuron
-  fired. `decay_calc.sv` instead carries the integrated value forward and
-  subtracts the threshold only on the step after it was crossed. Training
-  therefore optimises a different dynamical system from the one that gets
-  synthesised, and the weights do not mean the same thing on the other side.
-
-  Measured: one epoch reaches roughly 48% training accuracy in floating point
-  and 19% on the test set once exported. Making the weights signed moved that
-  by about a point, so the sign was not what was costing the accuracy - this
-  is. Fixing it means picking which model is correct and making the other
-  match; the hardware's rule is the conventional LIF one, so `Neuron.forward`
-  is the likelier thing to change.
+- **Accuracy is limited by training, not by the export.** The software and the
+  hardware implement the same neuron: leak towards the gate, integrate, floor
+  at rest, and reset by subtraction one step later. `Neuron.forward` used to
+  end a timestep with `v_integrated * (1 - threshold)` instead, a
+  multiplicative decay applied whether or not the neuron fired, which meant
+  training optimised a different dynamical system from the one being built and
+  cost roughly 30 points of accuracy on export. That is fixed. Two epochs now
+  give about 51% on the test set measured *after* quantisation, and the gap
+  between the float model and the exported one is small enough not to be the
+  thing holding accuracy back - the training run is.
 
 - **Weights are signed 8 bit**, in two's complement, in the same field they
   always occupied. The layout did not change - a weight word is still
@@ -207,6 +212,14 @@ filling in the two pins, building and sending images.
   signed, so a negative weight genuinely inhibits. The membrane floors at rest
   rather than going negative, which keeps the stored potential a plain unsigned
   value.
+
+  A trap worth knowing if you edit `decay_calc.sv`: in SystemVerilog a single
+  unsigned operand makes the *whole* expression unsigned, and every other
+  operand is then zero extended rather than sign extended. `gate` and
+  `threshold` arrive unsigned, so mixing them in directly turned a bias of -5
+  into +4091 and the hardware quietly stopped agreeing with the reference.
+  They are cast to signed once at the top of the module for that reason; keep
+  new arithmetic on the signed side of that line.
 - **Synapse indices are 10 bits**, so a layer can see at most 1024 source
   neurons including its own recurrent inhibition. Widening it means widening
   the weight word packing in `decay_proto.sv` at the same time.

@@ -72,7 +72,11 @@ def make_network(core_counts, seed: int = 0) -> Network:
     with torch.no_grad():
         for layer in network.layers[1:]:
             layer.linear.weights.data = (layer.linear.weights * 600).round() + 8
-            layer.linear.biases.data = (layer.linear.biases * 4).round()
+            # Scaled hard enough to actually round to something: at the
+            # default init a bias is about 0.03, so a small factor rounded
+            # every one of them to zero and the signed bias path went
+            # completely untested. It hid a real bug.
+            layer.linear.biases.data = (layer.linear.biases * 200).round()
             layer.neuron.gate.data = (layer.neuron.gate * 6).round()
             layer.neuron.threshold.data = (layer.neuron.threshold * 60).round() + 30
             layer.neuron.decay.data = (layer.neuron.decay * 4).round() + 1
@@ -163,6 +167,30 @@ class TestSignedWeights(unittest.TestCase):
                 if stored >= 1 << (width - 1):
                     stored -= 1 << width
                 self.assertEqual(stored, pairs[i][1])
+
+    def test_the_biases_are_genuinely_signed(self):
+        # decay_calc mixes the bias into an expression with the gate and the
+        # threshold. Those arrive unsigned, and in SystemVerilog one unsigned
+        # operand makes the whole expression unsigned - at which point the
+        # bias is zero extended and -5 is read as +4091. Nothing catches that
+        # unless the biases are actually negative.
+        network = make_network([1, 1, 1])
+        for index, layer in enumerate(network.layers[1:], start=1):
+            biases = [record.bias for record in layer._records()]
+            with self.subTest(layer=index):
+                self.assertTrue(any(bias < 0 for bias in biases))
+                self.assertTrue(any(bias > 0 for bias in biases))
+
+    def test_negative_biases_are_stored_in_twos_complement(self):
+        network = make_network([1, 1, 1])
+        layer = network.layers[1]
+        for record in layer._records():
+            if record.bias < 0:
+                word = layer._words(record)[2]
+                stored = (word >> 24) & 0xFFF
+                self.assertEqual(stored, record.bias & 0xFFF)
+                return
+        self.fail("no negative bias to check")
 
     def test_the_field_width_did_not_change(self):
         # The ask was explicitly to keep the layout and spend a bit of

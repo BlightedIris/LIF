@@ -4,14 +4,10 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from torch import nn
 
 from designs.io.picture_sorter import pack_image, to_memh, validate
 from ptsv.classes.primitives.layer import LayerHookup, _Layer, _LayerInterface
-from ptsv.classes.primitives.masked_linear import MaskedLinear
 from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters
-
-from ..neurons.neuron.neuron import Neuron
 
 # The module this layer generates. There is no hand written input_layer.sv any
 # more: the whole thing is emitted from create_layer_file, because the cores
@@ -91,12 +87,14 @@ class InputLayer(_Layer):
                 sparsity=SPARSITY,
                 in_features=neuron_count,
                 neuron_count=neuron_count,
-                linear=MaskedLinear(
-                    in_features=neuron_count,
-                    out_features=neuron_count,
-                    sparsity=SPARSITY,
-                ),
-                neuron=Neuron(in_features=neuron_count, out_features=neuron_count),
+                # An input neuron has no weights, no leak, no gate and no
+                # recurrent inhibition: it adds its own pixel to its own
+                # membrane and fires. A MaskedLinear here would be a 784x784
+                # matrix that never multiplies anything, and a Neuron would be
+                # four more parameter vectors that nothing reads - all of them
+                # trained by the optimiser and rounded on export, to no effect.
+                linear=None,
+                neuron=None,
                 io=IO,
                 params=PARAMS,
                 sv=None,
@@ -111,22 +109,11 @@ class InputLayer(_Layer):
 
         self.set_core_count(self.interface.core_count)
 
-        if self.interface.inhibition:
-            self.inhib = nn.Parameter(
-                torch.rand(self.interface.neuron_count, self.interface.neuron_count)
-                * (
-                    torch.ones(self.interface.neuron_count, self.interface.neuron_count)
-                    - torch.eye(self.interface.neuron_count)
-                )
-            )
-        else:
-            self.inhib = nn.Parameter(
-                torch.zeros(self.interface.neuron_count, self.interface.neuron_count),
-                requires_grad=False,
-            )
-
-        self.linear = self.interface.linear
-        self.neuron = self.interface.neuron
+        # Kept as attributes so the layer still answers the same questions the
+        # network and the training loop ask of every layer - they are simply
+        # empty here, and anything iterating layers has to expect that.
+        self.linear = None
+        self.neuron = None
 
     # ------------------------------------------------------------------
     # cores

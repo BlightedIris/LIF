@@ -97,6 +97,8 @@ def run(
     history = []
     for line in proc.stdout.splitlines():
         if line.startswith("SPIKES "):
+            # Arbitrary length hex, because a hidden layer's output is far
+            # wider than the 64 bits an output layer needs.
             history.append(int(line.split()[2], 16))
     return history
 

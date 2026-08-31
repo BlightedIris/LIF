@@ -16,6 +16,44 @@ The CI pipeline follows this flow:
 - Schemas:
   - Figure out a way of adding a schema that we can in theory check everything against.
 
+# Pipelines
+
+A pipeline is a list of steps in `CI/pipelines/<name>.yaml`, run with
+`-w <name>`. A single task can be run without a pipeline with `-t <task>`.
+
+Steps come in two scopes. Most act on **one module at a time**: the runner
+walks the tree and applies them to every `.sv`/`.py` it finds, and a module
+whose step fails is dropped rather than carried into the next step. A task
+that acts on **the whole design** - training it, synthesising it, flashing it -
+sets `SCOPE = "project"` in its module and is run once, after every per-module
+step has passed. Project steps run in order and stop at the first failure.
+
+`python -m CI` exits non-zero if anything failed, so a pipeline can gate a
+commit or a deploy.
+
+## deploy
+
+`-w deploy` is the whole thing, source to board:
+
+| step | scope | what it does |
+| --- | --- | --- |
+| `lint` | module | formats, then lints every RTL file |
+| `test` | module | builds and runs every test bench |
+| `train` | project | trains on MNIST, quantises, exports the RTL |
+| `test_trained` | project | simulates the export against the reference model, then measures accuracy |
+| `synthesize` | project | writes the Quartus project and compiles it |
+| `flash` | project | programs the board over the USB-Blaster |
+
+The ordering is the point: `test_trained` proves the exported design still
+computes what the software says before anything is synthesised, and nothing is
+flashed that was not built.
+
+Two steps need things this repository cannot provide. `synthesize` needs
+Quartus on `PATH` and the board's clock and reset pins filled into its config;
+it stops with an explanation if either is missing, and `project-only: True`
+writes the project without compiling. `flash` needs the board plugged in.
+`docs/quartus.md` covers both.
+
 # Dependencies
 [uv](https://github.com/astral-sh/uv)
 [verliator](https://github.com/verilator/verilator)
@@ -26,7 +64,7 @@ CI to be ran using:
 where workflow is the name of the file to be used. The file needs to exist inside pipelines.
 Single tasks can be run with `-t`:
 `uv run python -m CI -t {task}`
-`-f` defaults to `designs host`, so the bare `-t test` builds and runs every test bench in the tree - the design's, and the host program's.
+`-f` defaults to `designs host training`, so the bare `-t test` builds and runs every test bench in the tree - the design's, the host program's and the training loop's.
 
 # Testing
 Each module keeps its tests in `module_dir/test/<module_name>/`:

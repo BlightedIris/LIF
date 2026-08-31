@@ -11,6 +11,17 @@ from ptsv.classes.utils.interface import InterfaceMismatch
 
 logger = getLogger(__name__)
 
+
+def _round_ste(value: torch.Tensor) -> torch.Tensor:
+    """Round, but let the gradient through as if nothing happened.
+
+    The straight-through estimator: forward gives the integer the hardware
+    will hold, backward gives the gradient of the identity. Without it a shift
+    amount would train to 1.4, get rounded to 1 on export, and the model that
+    was trained would not be the model that was built.
+    """
+    return value + (torch.round(value) - value).detach()
+
 PARAMS = SvParameters(
         type="int",
         name=["THRESHOLD_DEPTH",
@@ -78,30 +89,39 @@ class Neuron(_Neuron):
     def forward(
         self, inp: torch.Tensor, state: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        v_above_gate = state > self.gate
-
         # decay and refractory_power are shift amounts in the hardware
-        # (decay_calc.sv does `seed - ((seed - gate) >> decay)`), so the
-        # software twin has to divide by two to that power rather than by the
-        # value itself. It also keeps the divisor at 1 or above, which the
-        # plain division did not: decay is learnable and starts uniform on
-        # [0, 1), so it could reach zero and take the whole model to NaN.
-        decay = torch.pow(2.0, self.decay)
-        refractory_power = torch.pow(2.0, self.refractory_power)
+        # (decay_calc.sv does `seed - ((seed - gate) >> decay)`), so this
+        # divides by two to that power rather than by the value itself.
+        # Rounding them through a straight-through estimator means training
+        # sees the same integer shift the export will round them to, instead of
+        # learning a fractional one that cannot survive the trip.
+        decay = torch.pow(2.0, _round_ste(self.decay))
+        refractory_power = torch.pow(2.0, _round_ste(self.refractory_power))
 
-        # Brancheless if-else to compute decayed voltage:
-        v_decayed = torch.where(
-            v_above_gate,
-            (state - (state - self.gate) / decay).clamp(min=self.gate),
+        # Leak towards the gate from above, climb back towards it from below.
+        # Branchless so both sides stay differentiable.
+        v_leaked = torch.where(
+            state > self.gate,
+            state - (state - self.gate) / decay,
             state + (self.gate - state) / refractory_power,
         )
 
-        v_integrated = v_decayed + inp
+        # Integrate this timestep's current, which already carries the bias
+        # through MaskedLinear. The membrane floors at rest: inhibition can
+        # drive the sum under, and the potential the hardware stores is
+        # unsigned, so it cannot go negative there either.
+        v_integrated = (v_leaked + inp).clamp(min=0.0)
+
+        # Reset by subtraction, one step late, which is what decay_calc.sv
+        # does. A neuron that crossed the threshold last step spends this one
+        # shedding it and ignores its input - that is the refractory step - and
+        # the surplus above the threshold is carried forward rather than thrown
+        # away, which is what keeps the firing rate proportional to the drive.
+        fired_last_step = (state > self.threshold).detach()
+        v_new = torch.where(fired_last_step, state - self.threshold, v_integrated)
 
         # Threshold is a surrogate gradient function
-        spike = threshold(v_integrated - self.threshold, method="super", alpha=100.0)
-
-        v_new = v_integrated * (1.0 - self.threshold)
+        spike = threshold(v_new - self.threshold, method="super", alpha=100.0)
 
         return spike, v_new
 

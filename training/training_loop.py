@@ -1,200 +1,195 @@
-import torch
-import torch.nn as nn
-from torchvision import datasets, transforms
-from torch.utils.data import DataLoader 
-from designs import Network
-from pathlib import Path
-import ptsv
-from ptsv import CompilerConfig
+"""Train the spiking network on MNIST and export it to RTL.
 
-# Parameter ranges for the model. The training loop will randomly sample from these ranges for each layer.
-MAX_THRESHOLD = 1
-MIN_THRESHOLD = 0.5
-MIN_GATE = 0.1
-MAX_GATE = 0.5
-MIN_DECAY = 8
-MAX_DECAY = 16
-MIN_REFRACTORY_POWER = 2
-MAX_REFRACTORY_POWER = 4
-    
-# Network layers
+The training side is the source of truth: the hardware is a model of what the
+software does, so anything that changes how a neuron behaves changes here
+first and the RTL follows. Two consequences run through this file:
+
+- The network is read out by **counting spikes** over the window, which is what
+  Network.classify and the host program both do, so that is what the loss
+  optimises. Training against something else - first spike time, membrane
+  voltage - optimises a readout nobody uses.
+- The input is **rate encoded**, because that is the only thing the input layer
+  can do. Latency encoding is kept for experiments but weights trained under it
+  will not transfer.
+
+    uv run python training/training_loop.py --epochs 3 --cores 2 --save model.pth
+    uv run python training/training_loop.py --load model.pth --cores 5 --export-dir build
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+from torch.utils.data import DataLoader
+from torchvision import datasets, transforms
+
+from designs import Network
+
+DATA_ROOT = "./data"
+
+# Sparsity of the connection masks, and the pruning thresholds that go with
+# them. Kept here rather than in the model so an experiment can change them
+# without editing the design.
 SPARSITY = 0.05
-# Pruning thresholds for weights and biases
 PRUNE_WEIGHT_THRESHOLD = 0.1
 PRUNE_BIAS_THRESHOLD = 0.1
 
-PRUNE_THRESHOLD_REDUCTION = 0.001
 
-def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor, T: int) -> torch.Tensor:
-    # Build a mask that is 1 only at the first spike for each neuron.
-    # cumsum[t] - spikes[t] = total spikes BEFORE time t.
-    # If that is 0, this is the first (or only) spike. The mask is detached
-    # because the comparison has no meaningful gradient — gradients flow
-    # through spikes directly via the surrogate.
-    cum = spikes.cumsum(dim=0)
-    first_spike_mask = ((cum - spikes) < 0.5).float().detach()  # [T, batch, neurons]
-    first_spikes = spikes * first_spike_mask
+def default_device() -> str:
+    return "cuda" if torch.cuda.is_available() else "cpu"
 
-    # Timing score: earlier first spike → higher score, range (0, 1].
-    t = torch.arange(T, device=spikes.device).float().view(T, 1, 1)
-    timing_score = (first_spikes * (T - t)).sum(dim=0) # [batch, neurons]
 
-    # Silence penalty: neurons that never fired get -1 (worst possible).
-    # total_activity routes gradients via the surrogate even when no spike occurred,
-    # pushing silent neurons toward threshold. Clamped so multi-firing gives no bonus.
-    total_activity = spikes.sum(dim=0).clamp(max=1)  # [batch, neurons]
-    silence_penalty = total_activity - 1  # 0 if fired, -1 if silent
+# ----------------------------------------------------------------------
+# losses
+# ----------------------------------------------------------------------
+def rate_loss(spikes: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    """Cross entropy over spike counts. This is the one to use.
 
-    scores = timing_score + silence_penalty  # range: [-1 silent, 1/T late spike, 1 early spike]
-    return nn.functional.cross_entropy(scores, targets)
+    `spikes` is [T, batch, classes]. Summing over time gives each class a
+    count, and those counts are used directly as logits. It is the standard
+    way to train a rate coded SNN, and it optimises exactly the quantity the
+    readout looks at: the class that fires most wins.
 
-def encode(model, x, T: int, encoding: str = "rate"):
+    Gradients reach the weights through the surrogate in Neuron.forward - the
+    sum itself is differentiable, so every spike in the window contributes,
+    not just the first.
+    """
+    counts = spikes.sum(dim=0)
+    return F.cross_entropy(counts, targets)
+
+
+def ce_rate_loss(spikes: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    """Cross entropy applied at every timestep and averaged.
+
+    The other common convention. It pushes the correct class to fire at every
+    step rather than merely more often over the window, which trains faster but
+    encourages a network that spikes constantly. Offered as an alternative
+    because which is better depends on how sparse you want the result.
+    """
+    steps = spikes.shape[0]
+    return sum(F.cross_entropy(spikes[t], targets) for t in range(steps)) / steps
+
+
+def first_spike_loss(spikes: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    """Cross entropy over how early each class fired.
+
+    Only meaningful with latency encoding, where the answer is meant to be in
+    the timing rather than the count. The hardware reads counts, so this is
+    kept for comparison and not for anything that will be exported.
+    """
+    steps = spikes.shape[0]
+
+    # Score each class by how early its first spike was: a spike at t=0 scores
+    # `steps`, one at the end scores 1, silence scores 0. cumsum - spikes is
+    # the number of spikes strictly before t, so == 0 marks the first one.
+    cumulative = spikes.cumsum(dim=0)
+    first_only = spikes * ((cumulative - spikes) < 0.5).float().detach()
+    time = torch.arange(steps, device=spikes.device).float().view(steps, 1, 1)
+    scores = (first_only * (steps - time)).sum(dim=0)
+
+    return F.cross_entropy(scores, targets)
+
+
+LOSSES = {
+    "rate": rate_loss,
+    "ce-rate": ce_rate_loss,
+    "first-spike": first_spike_loss,
+}
+
+
+# ----------------------------------------------------------------------
+# encoding and readout
+# ----------------------------------------------------------------------
+def encode(model: Network, images: torch.Tensor, steps: int, encoding: str = "rate"):
     """Turn a batch of images into per-timestep input spikes.
 
     "rate" is what the hardware does: the input layer accumulates each pixel
     until it crosses the brightest value the format can hold, so a bright pixel
-    fires every step and a dim one rarely. Training with anything else produces
-    weights that will not transfer, because the generated design has no way to
-    latency encode - see designs/layers/input_layer.py.
-
-    "latency" (time-to-first-spike) is kept for experiments that want to
-    compare the two, but weights trained under it should not be exported.
+    fires every step and a dim one rarely. It is run through the input layer
+    itself rather than reimplemented, so the two cannot drift.
     """
-    if encoding == "latency":
-        return model.layers[0].latency_encode(x, T)
-
     input_layer = model.layers[0]
-    pixels = x * input_layer.threshold
+
+    if encoding == "latency":
+        return input_layer.latency_encode(images, steps)
+
+    pixels = images * input_layer.threshold
     state = torch.zeros_like(pixels)
-    steps = []
-    for _ in range(T):
+    frames = []
+    for _ in range(steps):
         spikes, state = input_layer(pixels, state)
-        steps.append(spikes)
-    return torch.stack(steps)
+        frames.append(spikes)
+    return torch.stack(frames)
 
 
-def train(
-    n_epochs: int = 1,
-    T: int = 5,
-    batch_size: int = 64,
-    learning_rate: float = 1e-3,
-    device: str = "cuda" if torch.cuda.is_available() else "cpu",
-    scaling_factor = 1,
-    core_counts = 1,
-    encoding: str = "rate",
-    max_batches: int | None = None,
-):
-    # --- Data ---
-    train_data = datasets.MNIST(root="./data", train=True, download=True, 
-                                transform=transforms.Compose(
-                                    [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
-                                    )
-                                )
-    train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
+def predict(spikes: torch.Tensor) -> torch.Tensor:
+    """Most spikes wins, ties broken towards whichever fired first.
 
-    # --- Model ---
-    # core_counts is handed straight to the layers: it decides how many
-    # computation cores each one is generated with, and nothing about the
-    # maths, so a model can be retrained or re-exported at any width.
-    model: Network = Network(core_counts=core_counts).to(device)
+    The same rule as Network.classify and host/network.py, so the number this
+    reports is the number the board will agree with.
+    """
+    steps = spikes.shape[0]
+    counts = spikes.sum(dim=0)
 
-    # --- Optimiser ---
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
-    optimizer.zero_grad()
-
-    # --- Training ---
-    for epoch in range(n_epochs):
-        total_loss = 0.0
-        correct = 0
-        total = 0
-        
-        # prune_weight = max(PRUNE_WEIGHT_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
-        # prune_bias = max(PRUNE_BIAS_THRESHOLD - epoch * PRUNE_THRESHOLD_REDUCTION, 0)
-
-        for i, (x, targets) in enumerate(train_loader):
-            # moving to the device (GPU or CPU)... must be done for every batch, every tensor.
-            x = x.to(device)
-            targets = targets.to(device)
-
-            # Get the initial input spikes for the data
-            x_spikes = encode(model, x, T, encoding)
-
-            layer_sizes = [layer.interface.neuron_count for layer in model.layers[1:]]
-            states = [torch.zeros((x.shape[0], n), device=device) for n in layer_sizes]
-
-            prev_out = None
-            output_spikes = []
-
-            for t in range(T):
-                inp = x_spikes[t] # grab the spikes existing at this point in time.
-
-                # calling the forward function of the model
-                spikes, new_states = model(inp, states)
-
-                output_spikes.append(spikes)
-                states = new_states # update state for next timestep
-
-            output_spikes = torch.stack(output_spikes)
-
-            loss = first_spike_loss(output_spikes, targets, T)
-
-            # Zero gradients from previous batch
-            optimizer.zero_grad()
-
-            # loss.backward() computes d(loss)/d(param) for every learnable parameter.
-            loss.backward()
-
-            # optimizer.step() updates each parameter based on its gradient and the learning rate.
-            optimizer.step()
-
-            # --- Logging ---
-            total_loss += loss.item()
-
-            never_spiked = (output_spikes.sum(dim=0) == 0)
-            times = torch.argmax(output_spikes, dim=0).float()
-            times[never_spiked] = float(T)
-            predicted = torch.argmin(times, dim=1)  # earliest firing = most confident
-            correct += (predicted == targets).sum().item()
-            total += targets.size(0)
-
-            if i % 100 == 0:
-                print(
-                    f"Epoch {epoch+1} | Batch {i}/{len(train_loader)} "
-                    f"| Loss: {loss.item():.4f} "
-                    f"| Acc: {100 * correct / total:.1f}%"
-                )
-
-            # Enough to prove the pipeline end to end without waiting for a
-            # full epoch; the export path is the same either way.
-            if max_batches is not None and i + 1 >= max_batches:
-                break
-        
-        print(f"Epoch {epoch+1} complete | Avg loss: {total_loss / len(train_loader):.4f}")
-
-    quantise(model, scaling_factor)
-    return model
+    # Rank ties by first spike time: earlier is better, silence is worst.
+    fired = spikes > 0
+    first = torch.where(
+        fired.any(dim=0),
+        fired.float().argmax(dim=0).float(),
+        torch.full_like(counts, float(steps)),
+    )
+    return (counts - first / (steps + 1)).argmax(dim=1)
 
 
-def quantise(model, scaling_factor: int):
+def run_batch(model: Network, images: torch.Tensor, steps: int, encoding: str):
+    """One forward pass over the whole window, returning [T, batch, classes]."""
+    # prev_spikes is per-batch recurrent state; carrying it across batches
+    # would leak one batch's activity into the next.
+    model.clear_spikes()
+
+    input_spikes = encode(model, images, steps, encoding)
+    sizes = [layer.interface.neuron_count for layer in model.layers[1:]]
+    states = [
+        torch.zeros(images.shape[0], size, device=images.device) for size in sizes
+    ]
+
+    outputs = []
+    for step in range(steps):
+        spikes, states = model(input_spikes[step], states)
+        outputs.append(spikes)
+    return torch.stack(outputs)
+
+
+# ----------------------------------------------------------------------
+# quantisation
+# ----------------------------------------------------------------------
+def quantise(model: Network, scaling_factor: int) -> Network:
     """Round the trained floats into the integer fields the hardware holds.
 
     Weights, biases, gates and thresholds all live on the same scale as the
     membrane potential, so they take the scaling factor. decay and
-    refractory_power do not: they are shift amounts, and decay_calc.sv
-    computes `seed - ((seed - gate) >> decay)`. Multiplying a shift by 24
-    would ask the hardware to shift a 24 bit potential clean off the end,
-    which is the same as no decay at all.
+    refractory_power do not: they are shift amounts, and decay_calc.sv computes
+    `seed - ((seed - gate) >> decay)`. Multiplying a shift by 24 would ask the
+    hardware to shift a 24 bit potential clean off the end, which is the same
+    as no decay at all.
 
-    Anything negative saturates to zero when it is written out - the weight
-    fields are unsigned - so this is where a network with inhibitory synapses
-    loses them. See HiddenLayer.clamp.
+    Weights and biases are signed on the way out (two's complement in the same
+    field), so nothing is lost by being negative - see HiddenLayer.clamp_signed.
     """
     with torch.no_grad():
         for layer in model.layers:
+            # The input layer has none of these: it accumulates its own pixel
+            # and has no weights, leak or gate to round.
+            if layer.linear is None:
+                continue
+
             layer.linear.weights.data = (layer.linear.weights * scaling_factor).round()
             layer.linear.biases.data = (layer.linear.biases * scaling_factor).round()
             layer.neuron.gate.data = (layer.neuron.gate * scaling_factor).round()
-            layer.neuron.threshold.data = (layer.neuron.threshold * scaling_factor).round()
+            layer.neuron.threshold.data = (
+                layer.neuron.threshold * scaling_factor
+            ).round()
             layer.neuron.decay.data = layer.neuron.decay.round().clamp(min=0)
             layer.neuron.refractory_power.data = (
                 layer.neuron.refractory_power.round().clamp(min=0)
@@ -203,50 +198,142 @@ def quantise(model, scaling_factor: int):
                 layer.inhib.data = (layer.inhib * scaling_factor).round()
     return model
 
-def test(model, T: int = 15, device: str = "cuda" if torch.cuda.is_available() else "cpu",
-         encoding: str = "rate"):
-    # --- Data ---
-    test_data = datasets.MNIST(root="./data", train=False, download=True, 
-                                transform=transforms.Compose(
-                                    [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
-                                    )
-                                )
-    test_loader = DataLoader(test_data, batch_size=64, shuffle=True)
-    model.eval()  # set model to evaluation mode (disables dropout, etc.)
+
+# ----------------------------------------------------------------------
+# training
+# ----------------------------------------------------------------------
+@dataclass
+class Metrics:
+    loss: float
+    accuracy: float
+    batches: int
+
+    def __str__(self) -> str:
+        return f"loss {self.loss:.4f} | acc {self.accuracy * 100:.1f}%"
+
+
+def dataset(train: bool):
+    return datasets.MNIST(
+        root=DATA_ROOT,
+        train=train,
+        download=True,
+        transform=transforms.Compose(
+            [transforms.ToTensor(), transforms.Lambda(lambda x: x.view(-1))]
+        ),
+    )
+
+
+def evaluate(
+    model: Network,
+    steps: int = 8,
+    device: str | None = None,
+    encoding: str = "rate",
+    batch_size: int = 256,
+    max_batches: int | None = None,
+    loss_fn=rate_loss,
+) -> Metrics:
+    """Accuracy and loss on the test set, using the same readout as the board."""
+    device = device or default_device()
+    loader = DataLoader(dataset(train=False), batch_size=batch_size)
+    model = model.to(device).eval()
+
+    total_loss = 0.0
     correct = 0
-    total = 0
+    seen = 0
+    batches = 0
 
-    with torch.no_grad():  # disable gradient computation for testing
-        for x, targets in test_loader:
-            x = x.to(device)
-            targets = targets.to(device)
-            x_spikes = encode(model, x, T, encoding)
-            layer_sizes = [layer.interface.neuron_count for layer in model.layers[1:]]
-            states = [torch.zeros(x.shape[0], n, device=device) for n in layer_sizes]
-            prev_out = None
-            output_spikes = []
-            for t in range(T):
-                inp = x_spikes[t]
-                spikes, new_states = model(inp, states)
-                output_spikes.append(spikes)
-                states = new_states
-            output_spikes = torch.stack(output_spikes)
-            never_spiked = (output_spikes.sum(dim=0) == 0)
-            times = torch.argmax(output_spikes, dim=0).float()
-            times[never_spiked] = float(T)
-            predicted = torch.argmin(times, dim=1)
-            correct += (predicted == targets).sum().item()
-            total += targets.size(0)
-    print(f"Test Accuracy: {100 * correct / total:.1f}%")
-    return 100 * correct / total
+    with torch.no_grad():
+        for index, (images, targets) in enumerate(loader):
+            images, targets = images.to(device), targets.to(device)
+            spikes = run_batch(model, images, steps, encoding)
 
-def export(model, export_dir: Path, network_name: str = "network", core_counts=None):
-    """Generate the design and report what a host needs to drive it.
+            total_loss += loss_fn(spikes, targets).item()
+            correct += (predict(spikes) == targets).sum().item()
+            seen += targets.size(0)
+            batches += 1
 
-    Re-exporting at a different core count is just a matter of passing one in:
-    the layers rewrite their own weight files and modules to match, and nothing
-    about the trained parameters changes.
-    """
+            if max_batches is not None and batches >= max_batches:
+                break
+
+    return Metrics(total_loss / max(batches, 1), correct / max(seen, 1), batches)
+
+
+def train(
+    n_epochs: int = 1,
+    T: int = 8,
+    batch_size: int = 64,
+    learning_rate: float = 1e-3,
+    device: str | None = None,
+    scaling_factor: int = 24,
+    core_counts=1,
+    encoding: str = "rate",
+    loss: str = "rate",
+    max_batches: int | None = None,
+    seed: int | None = None,
+    log_every: int = 100,
+) -> Network:
+    device = device or default_device()
+    if seed is not None:
+        torch.manual_seed(seed)
+
+    loader = DataLoader(dataset(train=True), batch_size=batch_size, shuffle=True)
+    loss_fn = LOSSES[loss]
+
+    # core_counts is handed straight to the layers: it decides how many
+    # computation cores each is generated with and nothing about the maths, so
+    # a model can be retrained or re-exported at any width.
+    model: Network = Network(core_counts=core_counts).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+
+    print(f"device {device} | loss {loss} | encoding {encoding} | T {T}")
+
+    for epoch in range(n_epochs):
+        model.train()
+        total_loss = 0.0
+        correct = 0
+        seen = 0
+        batches = 0
+
+        for index, (images, targets) in enumerate(loader):
+            images, targets = images.to(device), targets.to(device)
+
+            spikes = run_batch(model, images, T, encoding)
+            batch_loss = loss_fn(spikes, targets)
+
+            optimizer.zero_grad()
+            batch_loss.backward()
+            optimizer.step()
+
+            total_loss += batch_loss.item()
+            correct += (predict(spikes) == targets).sum().item()
+            seen += targets.size(0)
+            batches += 1
+
+            if index % log_every == 0:
+                print(
+                    f"Epoch {epoch + 1} | batch {index}/{len(loader)} "
+                    f"| loss {batch_loss.item():.4f} "
+                    f"| acc {100 * correct / seen:.1f}%"
+                )
+
+            if max_batches is not None and batches >= max_batches:
+                break
+
+        # Averaged over what actually ran, which is not len(loader) when the
+        # epoch was cut short.
+        print(
+            f"Epoch {epoch + 1} complete | "
+            f"{Metrics(total_loss / max(batches, 1), correct / max(seen, 1), batches)}"
+        )
+
+    return quantise(model, scaling_factor)
+
+
+# ----------------------------------------------------------------------
+# export
+# ----------------------------------------------------------------------
+def export(model: Network, export_dir: Path, network_name: str = "network", core_counts=None):
+    """Generate the design and report what a host needs to drive it."""
     if core_counts is not None:
         model.set_core_counts(core_counts)
 
@@ -263,24 +350,33 @@ def export(model, export_dir: Path, network_name: str = "network", core_counts=N
     return generated
 
 
-if __name__ == "__main__":
+def main(argv=None) -> int:
     from argparse import ArgumentParser
 
     parser = ArgumentParser(description="Train an SNN on MNIST and export it to RTL.")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--timesteps", type=int, default=8)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--learning-rate", type=float, default=1e-3)
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--device", type=str, default=None,
+                        help="Defaults to cuda when there is one.")
+    parser.add_argument("--loss", choices=sorted(LOSSES), default="rate",
+                        help="rate counts spikes, which is how the network is "
+                             "read out; the others are for comparison.")
+    parser.add_argument("--encoding", choices=["rate", "latency"], default="rate",
+                        help="rate matches the generated hardware; latency does not.")
     parser.add_argument("--scaling-factor", type=int, default=24,
                         help="What the trained floats are multiplied by before "
                              "rounding into the hardware's integer fields.")
     parser.add_argument("--cores", type=int, nargs="+", default=[1],
                         help="Computation cores per layer. One value applies to "
                              "every layer; give one per layer to vary them.")
-    parser.add_argument("--encoding", choices=["rate", "latency"], default="rate",
-                        help="rate matches the generated hardware; latency does not.")
-    parser.add_argument("--export-dir", type=Path, default=Path(__file__).parent / "generated")
+    parser.add_argument("--export-dir", type=Path,
+                        default=Path(__file__).parent / "generated")
     parser.add_argument("--skip-test", action="store_true")
     parser.add_argument("--max-batches", type=int, default=None,
-                        help="Stop each epoch early. For smoke testing the "
+                        help="Stop each epoch early, for smoke testing the "
                              "train -> quantise -> export path.")
     parser.add_argument("--save", type=Path, default=None,
                         help="Write the trained weights here, so the design can "
@@ -288,9 +384,10 @@ if __name__ == "__main__":
                              "training again.")
     parser.add_argument("--load", type=Path, default=None,
                         help="Skip training and export these weights instead.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     cores = args.cores[0] if len(args.cores) == 1 else args.cores
+    device = args.device or default_device()
 
     if args.load:
         model = Network(core_counts=cores)
@@ -300,10 +397,15 @@ if __name__ == "__main__":
         model = train(
             n_epochs=args.epochs,
             T=args.timesteps,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+            device=device,
             scaling_factor=args.scaling_factor,
             core_counts=cores,
             encoding=args.encoding,
+            loss=args.loss,
             max_batches=args.max_batches,
+            seed=args.seed,
         )
 
     if args.save:
@@ -312,27 +414,30 @@ if __name__ == "__main__":
         print(f"Saved {args.save}")
 
     if not args.skip_test:
-        test(model, T=args.timesteps, encoding=args.encoding)
+        # Measured after quantisation, because that is the model that gets
+        # built. The number before rounding is not the number you will see.
+        metrics = evaluate(
+            model,
+            steps=args.timesteps,
+            device=device,
+            encoding=args.encoding,
+            max_batches=args.max_batches,
+        )
+        print(f"Test (quantised) | {metrics}")
 
     model = model.to("cpu")
     export(model, export_dir=args.export_dir, network_name="network")
 
-    # A quick end to end sanity check on the exported weights: run one real
-    # digit through the integer reference the RTL is held to, and say what it
-    # came out as. A mismatch against the label is a training problem; a crash
-    # here is an export problem.
-    from torchvision import datasets
-
-    digit, label = datasets.MNIST(root="./data", train=False, download=True)[0]
+    # End to end check on the exported weights: run one real digit through the
+    # integer reference the RTL is held to. A mismatch against the label is a
+    # training problem; an exception here is an export problem.
+    digit, label = datasets.MNIST(root=DATA_ROOT, train=False, download=True)[0]
     pixels = [int(value) for value in digit.convert("L").tobytes()]
     history = model.reference_run(pixels, args.timesteps)
     print(f"  reference run   : predicted {Network.classify(history)}, label {label}")
 
-    # ptsv.export_model(model, Path(__file__).parent / "mnist_snn.pth")
+    return 0
 
-    # ptsv.compile(model_path=Path(__file__).parent / "mnist_snn.pth",
-    #              config=CompilerConfig(
-    #                 config_yaml=Path(__file__).parent / "demo.yaml",
-    #                 export_dir=Path(__file__).parent
-    #             )
-    # )
+
+if __name__ == "__main__":
+    raise SystemExit(main())

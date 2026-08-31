@@ -15,44 +15,45 @@ module input_neuron_calc #(
     parameter int NEURON_COUNT,
     parameter int DATA_DEPTH,
     parameter int POTENTIAL_DEPTH,
-    parameter int THRESHOLD = (1 << DATA_DEPTH) - 1,
+    parameter int THRESHOLD       = (1 << DATA_DEPTH) - 1,
 
     localparam int IndexDepth = $clog2(NEURON_COUNT)
 ) (
-    input logic clk,
+    input logic                  clk,
     input logic [IndexDepth-1:0] rd_index,
     input logic [IndexDepth-1:0] wr_index,
-    input logic update,
-    input logic clear,
+    input logic                  update,
+    input logic                  clear,
     input logic [DATA_DEPTH-1:0] pixel,
 
     output logic sOUT
 );
 
-  (* ram_style = "block" *)
-  logic [POTENTIAL_DEPTH-1:0] membrane[NEURON_COUNT]  /*verilator public*/;
-  logic [POTENTIAL_DEPTH-1:0] state_q;
+    (* ram_style = "block" *)
+    logic [POTENTIAL_DEPTH-1:0] membrane      [NEURON_COUNT]  /*verilator public*/;
+    logic [POTENTIAL_DEPTH-1:0] state_q;
 
-  logic [POTENTIAL_DEPTH-1:0] potential_out;
+    logic [POTENTIAL_DEPTH-1:0] potential_out;
 
-  pixel_accumulator #(
-      .POTENTIAL_DEPTH(POTENTIAL_DEPTH),
-      .DATA_DEPTH(DATA_DEPTH),
-      .THRESHOLD(THRESHOLD)
-  ) accumulator (
-      .potential_in(state_q),
-      .pixel_data_in(pixel),
-      .potential_out(potential_out),
-      .sOUT(sOUT)
-  );
+    pixel_accumulator #(
+        .POTENTIAL_DEPTH(POTENTIAL_DEPTH),
+        .DATA_DEPTH(DATA_DEPTH),
+        .THRESHOLD(THRESHOLD)
+    ) accumulator (
+        .potential_in (state_q),
+        .pixel_data_in(pixel),
+        .potential_out(potential_out),
+        .sOUT         (sOUT)
+    );
 
-  always_ff @(posedge clk) begin
-    state_q <= membrane[rd_index];
-    if (clear) begin
-      membrane[wr_index] <= '0;
-    end else if (update) begin
-      membrane[wr_index] <= potential_out;
+    always_ff @(posedge clk) begin
+        state_q <= membrane[rd_index];
+        if (clear) begin
+            membrane[wr_index] <= '0;
+        end
+        else if (update) begin
+            membrane[wr_index] <= potential_out;
+        end
     end
-  end
 
 endmodule

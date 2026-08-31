@@ -4,7 +4,7 @@ from pathlib import Path
 from subprocess import run, TimeoutExpired
 from lib.logger import Logger
 from logging import SUCCESS, FAILURE
-from CI.utils import check_tooling, load_test_config, format_parameter, parameter_args
+from CI.utils import check_tooling, load_test_config, parameter_args
 
 logger: Logger = Logger.getLogger(__name__)
 

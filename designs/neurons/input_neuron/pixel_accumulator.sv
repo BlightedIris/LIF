@@ -14,21 +14,21 @@
 module pixel_accumulator #(
     parameter int POTENTIAL_DEPTH,
     parameter int DATA_DEPTH,
-    parameter int THRESHOLD = (1 << DATA_DEPTH) - 1
+    parameter int THRESHOLD       = (1 << DATA_DEPTH) - 1
 ) (
     input logic [POTENTIAL_DEPTH-1:0] potential_in,
-    input logic [DATA_DEPTH-1:0] pixel_data_in,
+    input logic [     DATA_DEPTH-1:0] pixel_data_in,
 
     output logic [POTENTIAL_DEPTH-1:0] potential_out,
-    output logic sOUT
+    output logic                       sOUT
 );
 
-  // One bit wider than the state so a fully charged membrane plus the
-  // brightest possible pixel cannot wrap before the threshold subtraction.
-  logic [POTENTIAL_DEPTH:0] accumulated;
+    // One bit wider than the state so a fully charged membrane plus the
+    // brightest possible pixel cannot wrap before the threshold subtraction.
+    logic [POTENTIAL_DEPTH:0] accumulated;
 
-  assign accumulated   = potential_in + pixel_data_in;
-  assign sOUT          = (accumulated >= THRESHOLD);
-  assign potential_out = sOUT ? (accumulated - THRESHOLD) : accumulated;
+    assign accumulated   = potential_in + pixel_data_in;
+    assign sOUT          = (accumulated >= THRESHOLD);
+    assign potential_out = sOUT ? (accumulated - THRESHOLD) : accumulated;
 
 endmodule

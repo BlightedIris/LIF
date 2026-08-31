@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from logging import getLogger
 from pathlib import Path
 import re
@@ -86,6 +86,35 @@ class SvInput(SvIO):
 class SvOutput(SvIO):
     io_type: str = "output" 
 
+def _squash(text) -> str:
+    """Collapse runs of whitespace, so layout is not part of the comparison.
+
+    The formatter aligns port declarations by padding inside the brackets -
+    `logic [       POTENTIAL_DEPTH-1:0]` - which is the same declaration as
+    `logic [POTENTIAL_DEPTH-1:0]`. Comparing the raw strings meant that
+    formatting a file made every interface that referenced it stop matching,
+    which is a real failure the CI pipeline hit: lint reformats, then the very
+    next step cannot construct a Neuron.
+    """
+    squashed = re.sub(r"\s+", " ", str(text)).strip()
+    # The alignment padding sits just inside the brackets, so collapsing runs
+    # to a single space is not enough on its own.
+    squashed = re.sub(r"\[\s+", "[", squashed)
+    return re.sub(r"\s+\]", "]", squashed)
+
+
+def _squash_all(items: list):
+    """Whitespace-insensitive copies of a parameter or IO list, for diffing."""
+    return [
+        replace(
+            item,
+            size=_squash(item.size),
+            unpacked_size=_squash(item.unpacked_size),
+        )
+        for item in items
+    ]
+
+
 class InterfaceMismatch(Exception):
     def __init__(self, expected_interface, actual_interface) -> None:
         msg = "Python Interface doesn't match SV Interface.\n"\
@@ -139,8 +168,8 @@ class _Interface:
     def __post_init__(self):
         if self.sv:
             (name, params, io) = self.read_file()
-            actual_interface = [self.name, self.params, self.io]
-            expected_interface = [name, params, io]
+            actual_interface = [self.name, _squash_all(self.params), _squash_all(self.io)]
+            expected_interface = [name, _squash_all(params), _squash_all(io)]
             diff = DeepDiff(actual_interface, expected_interface)
             if diff:
                 print(dumps(diff, indent=4, default=str))

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #define MAX_TICKS 2000000
@@ -85,8 +86,35 @@ static void load_image(Vnetwork *dut, const std::vector<uint64_t> &words) {
 	dut->eval();
 }
 
+// sOUTs is as wide as the output layer, which is 10 bits for a classifier but
+// hundreds if you point this at a hidden layer to debug it. Verilator gives a
+// scalar up to 64 bits and a VlWide array beyond, so both are rendered to hex
+// here and the python side parses whatever length arrives.
+template <typename T>
+static std::string spikes_hex(const T &value) {
+	char buffer[32];
+	snprintf(buffer, sizeof(buffer), "%llx", (unsigned long long)value);
+	return buffer;
+}
+
+template <std::size_t N>
+static std::string spikes_hex(const VlWide<N> &value) {
+	std::string out;
+	bool leading = true;
+	for (int word = (int)N - 1; word >= 0; word--) {
+		char buffer[16];
+		snprintf(buffer, sizeof(buffer), leading ? "%x" : "%08x", value[word]);
+		if (leading && value[word] == 0 && word != 0) {
+			continue;
+		}
+		leading = false;
+		out += buffer;
+	}
+	return out.empty() ? "0" : out;
+}
+
 // One timestep: pulse start, wait for the whole layer chain to drain.
-static uint64_t run_timestep(Vnetwork *dut, int *ticks) {
+static std::string run_timestep(Vnetwork *dut, int *ticks) {
 	dut->start = 1;
 	tick(dut);
 	dut->start = 0;
@@ -95,7 +123,7 @@ static uint64_t run_timestep(Vnetwork *dut, int *ticks) {
 	// waiting for the network to come back.
 	tick(dut);
 	*ticks = wait_done(dut);
-	return (uint64_t)dut->sOUTs;
+	return spikes_hex(dut->sOUTs);
 }
 
 static const char *plusarg(int argc, char **argv, const char *name) {
@@ -139,8 +167,8 @@ int main(int argc, char **argv) {
 
 	for (int t = 0; t < timesteps; t++) {
 		int step_ticks = 0;
-		uint64_t spikes = run_timestep(dut, &step_ticks);
-		printf("SPIKES %d %llx %d\n", t, (unsigned long long)spikes, step_ticks);
+		std::string spikes = run_timestep(dut, &step_ticks);
+		printf("SPIKES %d %s %d\n", t, spikes.c_str(), step_ticks);
 		if (step_ticks >= MAX_TICKS) {
 			fprintf(stderr, "harness: timestep %d never finished\n", t);
 			delete dut;
