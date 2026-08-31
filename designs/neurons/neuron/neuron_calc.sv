@@ -51,50 +51,112 @@ module neuron_calc #(
       );
   end
 
-  // neuron
-  logic [NeuronCountDepth-1:0] neuron_ptr = '0;
-  logic sOUT = 0;
+  // neuron bookkeeping: ready once every neuron's result has been captured
+  // AND its write-back has committed, so a consumer seeing ready can trust
+  // that the stored state in the bram is up to date.
+  logic [NeuronCountDepth-1:0] neuron_ptr;
+  assign ready = (neuron_ptr == NEURON_COUNT) && !wb_pending;
 
+  // ------------------------------ fetch stage ------------------------------
+  // The bram output lags the address by one cycle, so entry_valid tracks
+  // whether entry_value currently holds a word decay_proto hasn't consumed
+  // yet. A word fetched right before decay_proto raises done is simply held
+  // (the bram output only changes on a read) until streaming resumes.
+  //
+  // fetch_addr is one bit wider than the address so it can reach ADDR_COUNT
+  // when ADDR_COUNT is a power of two.
+  logic [AddrCountDepht:0] fetch_addr;
+  logic [AddrCountDepht-1:0] entry_addr;  // address of the word in entry_value
+  logic [AddrCountDepht-1:0] consumed_addr;  // address of the last consumed word
+  logic [ADDR_WIDTH-1:0] entry_value;
+  logic entry_valid;
 
-  // values
-  logic [ADDR_WIDTH-1:0] new_value = '0;
-  logic [AddrCountDepht-1:0] current_entry = '0;
-  logic [ADDR_WIDTH-1:0] entry_value = '0;
-  logic [AddrCountDepht-1:0] next_entry = '0;
-  logic [AddrCountDepht-1:0] write_f_address = '0;
-  logic [POTENTIAL_DEPTH-1:0] final_potential = '0;
+  logic decay_if_done;
+  logic store;
+  logic full_ctxt;
+  logic empty_ctxt;
+  logic wb_pending;
 
-  // signals
-  logic bad_address = '0;
-  logic mem_ready = '0;
-  logic decay_if_done = '0;
+  // decay_proto consumes one word per cycle whenever it is fed and not done
+  logic consume;
+  assign consume = entry_valid && !decay_if_done;
 
-  // actions
-  logic read_f = '0;
-  logic write_f = '0;
-  assign read_f = !decay_if_done && !full_ctxt && !write_f && !ready;
+  // fetch when there are words left, the bram isn't writing back, and the
+  // output buffer is free or being consumed this very cycle
+  logic can_fetch;
+  assign can_fetch = (fetch_addr != ADDR_COUNT) && !wb_pending && (!entry_valid || consume);
 
-  // resets
-  logic decay_calc_rst = 0 || rst;
-  logic decay_proto_rst = 0 || rst;
-  logic mem_rst = 0 || rst;
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      fetch_addr    <= '0;
+      entry_addr    <= '0;
+      consumed_addr <= '0;
+      entry_valid   <= '0;
+    end else begin
+      if (can_fetch) begin
+        entry_addr  <= fetch_addr[AddrCountDepht-1:0];
+        fetch_addr  <= fetch_addr + 1;
+        entry_valid <= 1;
+      end else if (consume) begin
+        entry_valid <= 0;
+      end
+      if (consume) begin
+        consumed_addr <= entry_addr;
+      end
+    end
+  end
 
+  // ------------------------------ memory ------------------------------
+  // ready/invalid_addr are left unconnected: the fetch stage sequences the
+  // reads itself and neuron_calc has no error channel to report a bad
+  // address on.
+  logic [AddrCountDepht-1:0] write_f_address;
+  logic [ADDR_WIDTH-1:0] new_value;
 
+  bram #(
+      .ADDR_COUNT(ADDR_COUNT),
+      .ADDR_WIDTH(ADDR_WIDTH),
+      .INIT_DATA (INIT_DATA)
+  ) neuron_state (
+      .clk(clk),
+      .rst(rst),
+      .en(can_fetch || wb_pending),
+      .read(can_fetch),
+      .write(wb_pending),
+      .write_value(new_value),
+      .address(wb_pending ? write_f_address : fetch_addr[AddrCountDepht-1:0]),
+
+      .ready(),
+      .invalid_addr(),
+      .entry(entry_value)
+  );
+
+  // --------------------- record address fifo (write-back) ---------------------
+  // store pulses one cycle after decay_proto consumed a record's first word,
+  // so consumed_addr is that word's address and connection_count is decoded.
   logic [WRITE_FIFO_DEPTH-1:0][AddrCountDepht-1:0] write_fifo_address;
-  logic [WRITE_FIFO_DEPTH-1:0][POTENTIAL_DEPTH-1:0] write_fifo_value;
+  logic [WRITE_FIFO_DEPTH-1:0][CONNECTION_DEPTH-1:0] write_fifo_conn;
   logic [WRITE_FIFO_DEPTH-1:0] read_ptr;
   logic [WRITE_FIFO_DEPTH-1:0] write_ptr;
   logic full;
   logic empty;
-  logic store;
+  logic capture;
+  logic [CONNECTION_DEPTH-1:0] proto_connection_count;
+
+  // decay_proto holds store high from the cycle after word 0 until word 1 is
+  // consumed, which is more than one cycle whenever the fetch stalls. Edge
+  // detect it so each record is pushed exactly once.
+  logic store_d;
+  logic push_record;
+  assign push_record = store && !store_d;
 
   fifo_ptr #(
       .DEPTH(WRITE_FIFO_DEPTH)
   ) neuron_state_ptr (
       .clk (clk),
       .rst (rst),
-      .push(store),
-      .pop (write_f),
+      .push(push_record),
+      .pop (capture),
 
       .write_ptr(write_ptr),
       .read_ptr(read_ptr),
@@ -103,73 +165,41 @@ module neuron_calc #(
   );
 
   always_ff @(posedge clk) begin
-    if (store && !full) begin
-      write_fifo_address[write_ptr] <= current_entry;
-      write_fifo_value[write_ptr] <= final_potential;
-      decay_calc_rst <= 0;
-    end
-    if (write_f && !empty) begin
-      write_f_address <= write_fifo_address[read_ptr];
-      new_value <= write_fifo_value[read_ptr];
-      sOUTs[neuron_ptr] <= sOUT;
-      neuron_ptr <= neuron_ptr + 1;
-      decay_calc_rst <= 1;
-    end else begin
-      decay_calc_rst <= 0;
-    end
-  end
-
-  bram #(
-      .ADDR_COUNT(ADDR_COUNT),
-      .ADDR_WIDTH(ADDR_WIDTH),
-      .INIT_DATA (INIT_DATA)
-  ) neuron_state (
-      .clk(clk),
-      .rst(mem_rst),
-      .en(read_f || write_f),
-      .read(read_f),
-      .write(write_f),
-      .write_value(new_value),
-      .address(write_f ? write_f_address : current_entry),
-
-      .ready(mem_ready),
-      .invalid_addr(bad_address),
-      .entry(entry_value)
-  );
-
-  always_ff @(posedge clk) begin
     if (rst) begin
-      ready <= 0;
-    end else if (mem_ready && read_f) begin
-      if (next_entry == ADDR_COUNT) begin
-        ready <= 1;
-      end else begin
-        current_entry <= next_entry;
-        next_entry <= next_entry + 1;
-        ready <= 0;
-      end
+      store_d <= '0;
+    end else begin
+      store_d <= store;
+    end
+    if (push_record && !full) begin
+      write_fifo_address[write_ptr] <= consumed_addr;
+      write_fifo_conn[write_ptr] <= proto_connection_count;
     end
   end
 
-  logic [POTENTIAL_DEPTH - 1 : 0] ctxt_potential = 0;
+  // ------------------------ decoded record context fifo ------------------------
+  logic [POTENTIAL_DEPTH - 1 : 0] ctxt_potential;
   logic [WRITE_FIFO_DEPTH-1 : 0][POTENTIAL_DEPTH - 1 : 0] potential_store;
-  logic [GATE_DEPTH - 1 : 0] ctxt_gate = 0;
+  logic [GATE_DEPTH - 1 : 0] ctxt_gate;
   logic [WRITE_FIFO_DEPTH-1 : 0][GATE_DEPTH - 1 : 0] gate_store;
-  logic [DECAY_DEPTH - 1 : 0] ctxt_decay = 0;
+  logic [DECAY_DEPTH - 1 : 0] ctxt_decay;
   logic [WRITE_FIFO_DEPTH-1 : 0][DECAY_DEPTH - 1 : 0] decay_store;
-  logic [REFRACTORY_POWER_DEPTH - 1 : 0] ctxt_refractory_power = 0;
+  logic [REFRACTORY_POWER_DEPTH - 1 : 0] ctxt_refractory_power;
   logic [WRITE_FIFO_DEPTH-1 : 0][REFRACTORY_POWER_DEPTH - 1 : 0] refractory_power_store;
-  logic [BIAS_DEPTH - 1 : 0] ctxt_bias = 0;
+  logic [BIAS_DEPTH - 1 : 0] ctxt_bias;
   logic [WRITE_FIFO_DEPTH-1 : 0][BIAS_DEPTH-1 : 0] bias_store;
-  logic [THRESHOLD_DEPTH - 1 : 0] ctxt_threshold = 0;
+  logic [THRESHOLD_DEPTH - 1 : 0] ctxt_threshold;
   logic [WRITE_FIFO_DEPTH-1 : 0][THRESHOLD_DEPTH - 1 : 0] threshold_store;
-  logic [POTENTIAL_DEPTH - 1 : 0] ctxt_weight_sum = 0;
+  logic [POTENTIAL_DEPTH - 1 : 0] ctxt_weight_sum;
   logic [WRITE_FIFO_DEPTH-1 : 0][POTENTIAL_DEPTH - 1 : 0] weight_sum_store;
   logic [WRITE_FIFO_DEPTH-1:0] read_ptr_ctxt;
   logic [WRITE_FIFO_DEPTH-1:0] write_ptr_ctxt;
-  logic full_ctxt;
-  logic empty_ctxt;
-  logic ctxt_data_valid = '0;
+  logic ctxt_data_valid;
+  logic calc_valid;
+
+  // dispatch a pending record into decay_calc once the previous one retired;
+  // en (ctxt_data_valid) is a one-shot so the calc integrates exactly once
+  logic dispatch;
+  assign dispatch = !empty_ctxt && !ctxt_data_valid && !calc_valid;
 
   fifo_ptr #(
       .DEPTH(WRITE_FIFO_DEPTH)
@@ -177,13 +207,21 @@ module neuron_calc #(
       .clk (clk),
       .rst (rst),
       .push(decay_if_done),
-      .pop (write_f),
+      .pop (dispatch),
 
       .write_ptr(write_ptr_ctxt),
       .read_ptr(read_ptr_ctxt),
       .full(full_ctxt),
       .empty(empty_ctxt)
   );
+
+  logic [POTENTIAL_DEPTH-1:0] weight_sum;
+  logic [POTENTIAL_DEPTH-1:0] membrane_potential;
+  logic [GATE_DEPTH-1:0] gate;
+  logic [DECAY_DEPTH-1:0] decay;
+  logic [REFRACTORY_POWER_DEPTH-1:0] refractory_power;
+  logic [BIAS_DEPTH-1:0] bias;
+  logic [THRESHOLD_DEPTH-1:0] threshold;
 
   always_ff @(posedge clk) begin
     if (rst) begin
@@ -198,7 +236,7 @@ module neuron_calc #(
         refractory_power_store[write_ptr_ctxt] <= ctxt_refractory_power;
         bias_store[write_ptr_ctxt] <= ctxt_bias;
       end
-      if (write_f && !empty_ctxt) begin
+      if (dispatch) begin
         membrane_potential <= potential_store[read_ptr_ctxt];
         decay <= decay_store[read_ptr_ctxt];
         threshold <= threshold_store[read_ptr_ctxt];
@@ -213,13 +251,32 @@ module neuron_calc #(
     end
   end
 
-  logic [POTENTIAL_DEPTH-1:0] weight_sum;
-  logic [POTENTIAL_DEPTH-1:0] membrane_potential;
-  logic [GATE_DEPTH-1:0] gate;
-  logic [DECAY_DEPTH-1:0] decay;
-  logic [REFRACTORY_POWER_DEPTH-1:0] refractory_power;
-  logic [BIAS_DEPTH-1:0] bias;
-  logic [THRESHOLD_DEPTH-1:0] threshold;
+  // ------------------------------ write-back ------------------------------
+  // Two stages: capture the calc result (address, packed word, spike) while
+  // valid_o is up, then spend the next cycle writing it into the bram. The
+  // written word keeps the record layout: { potential, connection_count }.
+  logic [POTENTIAL_DEPTH-1:0] final_potential;
+  logic sOUT;
+
+  assign capture = calc_valid && !empty && !wb_pending;
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      sOUTs           <= '0;
+      neuron_ptr      <= '0;
+      wb_pending      <= '0;
+      write_f_address <= '0;
+      new_value       <= '0;
+    end else if (capture) begin
+      write_f_address <= write_fifo_address[read_ptr];
+      new_value <= {final_potential, write_fifo_conn[read_ptr]};
+      sOUTs[neuron_ptr] <= sOUT;
+      neuron_ptr <= neuron_ptr + 1;
+      wb_pending <= 1;
+    end else begin
+      wb_pending <= 0;
+    end
+  end
 
   decay_proto #(
       .ENTRY_DEPTH(ENTRY_DEPTH),
@@ -235,13 +292,14 @@ module neuron_calc #(
       .PREV_LAYER_NEURON_COUNT(PREV_LAYER_NEURON_COUNT)
   ) decay_protocol_if (
       .clk(clk),
-      .start(read_f),
+      .start(consume),
       .ack(decay_if_done && !full_ctxt),
-      .rst(decay_proto_rst),
+      .rst(rst),
       .sINs(sINs),
       .entry(entry_value),
       .membrane_potential(ctxt_potential),
       .weight_sum(ctxt_weight_sum),
+      .connection_count(proto_connection_count),
       .gate(ctxt_gate),
       .decay(ctxt_decay),
       .refractory_power(ctxt_refractory_power),
@@ -260,9 +318,10 @@ module neuron_calc #(
       .BIAS_DEPTH(BIAS_DEPTH)
   ) decay_calc (
       .clk(clk),
-      .rst(decay_calc_rst),
+      .rst(rst),
       .en(ctxt_data_valid),
       .weight_in(weight_sum),
+      .potential_in(membrane_potential),
       .bias(bias),
       .threshold(threshold),
       .gate(gate),
@@ -270,9 +329,8 @@ module neuron_calc #(
       .refractory_power(refractory_power),
 
       .final_potential(final_potential),
-      .valid_o(write_f),
+      .valid_o(calc_valid),
       .sOUT(sOUT)
   );
 
 endmodule
-

@@ -105,70 +105,79 @@ class HiddenLayer(_Layer):
 
         return spikes, new_membrane_potential
 
+    # BRAM packing in bits, must match decay_proto.sv's protocol contract:
+    # Address 1: { potential(24), pad, synapse_count(12) }
+    # Address 2: { gate(18), threshold(18) }
+    # Address 3: { bias(12), decay(12), refractory_period(12) }
+    # Address 4+: { weight(8), index(10), weight(8), index(10) }
+    B_ENTRY = 36
+    B_POTENTIAL = 24
+    B_SYNAPSE_COUNT = 12
+    B_GATE = 18
+    B_THRESHOLD = 18
+    B_DECAY = 12
+    B_REFRACTORY_PERIOD = 12
+    B_BIAS = 12
+    B_WEIGHT = 8
+    B_INDEX = 10
+
     def create_weight_file(self, export_path: Path) -> Any:
         # NOTE: assumes that the weights of the network have been turned into integers
 
-        # BRAM packing in bits
-        # Address 1
-        # b_synapse_count = 12
-        # b_potential = 24
-        # Address 2 & 3
-        # b_gate = 18
-        # b_threshold = 18
-        # b_decay = 12
-        # b_refractory_period = 12
-        # b_bias = 12
+        def field(value: int, width: int) -> int:
+            return int(value) & ((1 << width) - 1)
+
+        def entry(word: int) -> str:
+            # $readmemh entries: plain hex digits, no 0x prefix
+            return format(word, f"0{ceil(self.B_ENTRY / 4)}x") + "\n"
 
         with open(export_path, "w+") as f:
             for neuron_idx in range(self.interface.neuron_count):
-                synapse_count = int(
-                    self.linear.weights[neuron_idx].count_nonzero().item()
-                )
+                weights = self.linear.weights[neuron_idx]
+                indices = weights.nonzero(as_tuple=True)[0]
+                synapse_count = len(indices)
                 decay = int(self.neuron.decay[neuron_idx].item())
                 refractory_period = int(self.neuron.refractory_power[neuron_idx].item())
                 bias = int(self.linear.biases[neuron_idx].sum().item())
                 gate = int(self.neuron.gate[neuron_idx].item())
-                threshold = int(self.neuron.gate[neuron_idx].item())
+                threshold = int(self.neuron.threshold[neuron_idx].item())
+                potential = 0
 
-                address_1 = format(synapse_count, "012b") + format(0, "024b")
-                f.write(hex(int(address_1, 2)) + "\n")
-
-                address_2 = (int(format(gate, "018b")) << 18) | int(
-                    format(threshold, "018b"), 2
+                address_1 = (field(potential, self.B_POTENTIAL) << 12) | field(
+                    synapse_count, self.B_SYNAPSE_COUNT
                 )
-                f.write(hex(address_2) + "\n")
+                f.write(entry(address_1))
+
+                address_2 = (field(gate, self.B_GATE) << 18) | field(
+                    threshold, self.B_THRESHOLD
+                )
+                f.write(entry(address_2))
 
                 address_3 = (
-                    (int(format(bias, "012b")) << 24)
-                    | (int(format(decay, "012b"), 2) << 12)
-                    | int(format(refractory_period, "012b"), 2)
+                    (field(bias, self.B_BIAS) << 24)
+                    | (field(decay, self.B_DECAY) << 12)
+                    | field(refractory_period, self.B_REFRACTORY_PERIOD)
                 )
-                f.write(hex(address_3) + "\n")
-                # Pack two weights at a time into each address
-                nonzero_indices = self.linear.weights[neuron_idx].nonzero(as_tuple=True)
-                for i in range(0, len(nonzero_indices[0]), 2):
-                    weight1 = (
-                        self.linear.weights[neuron_idx][nonzero_indices[0][i]].item()
-                        if i < len(nonzero_indices[0])
-                        else 0
-                    )
-                    weight2 = (
-                        self.linear.weights[neuron_idx][
-                            nonzero_indices[0][i + 1]
-                        ].item()
-                        if i + 1 < len(nonzero_indices[0])
-                        else 0
-                    )
-                    packed_weight1 = (int(format(int(weight1), "08b"), 2) << 10) | int(
-                        format(i, "010b"), 2
-                    )
-                    packed_weight2 = (int(format(int(weight2), "08b"), 2) << 10) | int(
-                        format(i + 1, "010b"), 2
-                    )
+                f.write(entry(address_3))
+
+                # Pack two (weight, source index) pairs into each address
+                for i in range(0, synapse_count, 2):
+                    index_1 = int(indices[i].item())
+                    weight_1 = int(weights[index_1].item())
+                    if i + 1 < synapse_count:
+                        index_2 = int(indices[i + 1].item())
+                        weight_2 = int(weights[index_2].item())
+                    else:
+                        index_2 = 0
+                        weight_2 = 0
+
                     weight_address = (
-                        int(format(packed_weight1, "018b"), 2) << 18
-                    ) | int(format(packed_weight2, "018b"), 2)
-                    f.write(hex(weight_address) + "\n")
+                        (field(weight_1, self.B_WEIGHT) << 28)
+                        | (field(index_1, self.B_INDEX) << 18)
+                        | (field(weight_2, self.B_WEIGHT) << 10)
+                        | field(index_2, self.B_INDEX)
+                    )
+                    f.write(entry(weight_address))
 
     def instantiate_layer(self, **kwargs) -> str:
         string = f"\tlogic [{self.interface.neuron_count - 1}:0] layer_{

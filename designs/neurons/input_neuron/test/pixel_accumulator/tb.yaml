@@ -1,0 +1,9 @@
+# Test configuration for pixel_accumulator.
+# parameters are passed to verilator as -G<NAME>=<value> when building the
+# module, and to the test executable as +<NAME>=<value> when running it.
+# All paths are relative to the repo root (where python -m CI is run from).
+# THRESHOLD is the brightest 8-bit pixel; tb.cpp assumes 255.
+parameters:
+  POTENTIAL_DEPTH: 16
+  DATA_DEPTH: 8
+  THRESHOLD: 255

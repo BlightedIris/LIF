@@ -10,6 +10,7 @@ module decay_calc #(
     input logic rst,
     input logic en,
     input logic [POTENTIAL_DEPTH-1:0] weight_in,
+    input logic [POTENTIAL_DEPTH-1:0] potential_in,
     input logic [BIAS_DEPTH-1:0] bias,
     input logic [THRESHOLD_DEPTH-1:0] threshold,
     input logic [GATE_DEPTH-1:0] gate,
@@ -20,31 +21,44 @@ module decay_calc #(
     output logic valid_o,
     output logic sOUT
 );
-  logic signed [POTENTIAL_DEPTH:0] membrane_v = '0;
-  logic signed [POTENTIAL_DEPTH:0] decayed_voltage = '0;
-  logic signed [POTENTIAL_DEPTH:0] refractory_voltage = '0;
-  logic signed [POTENTIAL_DEPTH:0] base_voltage = '0;
+  logic signed [POTENTIAL_DEPTH:0] membrane_v;
+  logic en_d;
+
+  // On the cycle en rises the membrane is seeded from the record's stored
+  // potential, so a neuron resumes where the previous timestep left it.
+  // While en stays high the module keeps integrating its own state, which
+  // is what a free-running (non record-driven) parent expects.
+  logic signed [POTENTIAL_DEPTH:0] seed;
+  assign seed = (en && !en_d) ? potential_in : membrane_v;
+
+  logic signed [POTENTIAL_DEPTH:0] decayed_voltage;
+  logic signed [POTENTIAL_DEPTH:0] refractory_voltage;
+  logic signed [POTENTIAL_DEPTH:0] base_voltage;
 
   assign sOUT = (membrane_v >= threshold);
-  assign decayed_voltage = membrane_v - ((membrane_v - gate) >> decay) + bias;
-  assign refractory_voltage = membrane_v + ((gate - membrane_v) >> refractory_power) + bias;
-  assign base_voltage = (membrane_v < gate) ? refractory_voltage : decayed_voltage;
+  assign decayed_voltage = seed - ((seed - gate) >> decay) + bias;
+  assign refractory_voltage = seed + ((gate - seed) >> refractory_power) + bias;
+  assign base_voltage = (seed < gate) ? refractory_voltage : decayed_voltage;
   assign final_potential = membrane_v;
 
   always_ff @(posedge clk) begin
-    logic signed [POTENTIAL_DEPTH:0] next_voltage;
-
-    if (rst || !en) begin
-      membrane_v      <= '0;
-      valid_o         <= '0;
-    end else if (en) begin
-      membrane_v <= base_voltage + weight_in;
-      if (next_voltage < 0) begin
+    en_d <= en;
+    if (rst) begin
+      membrane_v <= '0;
+      valid_o    <= '0;
+      en_d       <= '0;
+    end else if (!en) begin
+      membrane_v <= '0;
+      valid_o    <= '0;
+    end else begin
+      if (seed < 0) begin
         membrane_v <= '0;
-      end else if (next_voltage > threshold) begin
-        membrane_v <= membrane_v - threshold;
+      end else if (seed > threshold) begin
+        // Reset by subtraction: the spike was visible on sOUT for one
+        // cycle, carry the surplus into the next integration window.
+        membrane_v <= seed - threshold;
       end else begin
-        membrane_v <= next_voltage;
+        membrane_v <= base_voltage + weight_in;
       end
       valid_o <= 1;
     end

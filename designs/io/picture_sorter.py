@@ -1,84 +1,120 @@
-# use USB to send pictures for the network to analyse them
-# sort the pixel data based on the following:
-# depending on how many processing cores there are in the input layer
-# we want to do
-# pixel1 => core 1
-# pixel2 => core 2
-# ... etc.
+"""Arrange and pack image data for the input layer's pixel buffer.
 
-# The pixel data is obviously not arranged in this manner as it is sequential
+The input layer runs CORE_COUNT cores in lockstep off a single pixel buffer.
+Core c owns neurons [c * neurons_per_core, (c + 1) * neurons_per_core), so to
+keep every core fed from one bram read, address i holds the i-th pixel *of
+every core*:
 
-# we need to sort it based on the offsets of the neurons in each core
-# Assuming:
-# core 1: neurons 0 to 99
-# core 2: neurons 100 to 199
-# ... etc.
+    address i --- pixel i --- core 0
+              |-- pixel i --- core 1
+              ...
+              |-- pixel i --- core m
 
-# we want our data to be laid out as:
-# pixel0 => core0 => neuron 0
-# pixel100 => core1 => neuron 100
-# ... etc.
+Within an address the cores are packed low-to-high with the leftover width as
+padding in the least significant bits, matching the layout the RTL slices:
 
-# the number of cores/neurons per core should be passed into the sorter so it can do it automatically
+    xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxx
+    ^        ^        ^        ^        ^
+    c3 pix   c2 pix   c1 pix   c0 pix   packing bits
 
-# the interface should be something like:
+So core c sits at bits [packing_bits + c * data_depth +: data_depth], where
+packing_bits = address_width - core_count * data_depth.
+"""
 
-# def sort_pixels(data, cores, address_width, data_depth):
-#    neurons = []
-#    if input_neuron_count%len(data):
-#        raise BadCoreCount("Number of cores should divide neatly into the number of neurons!")
-#    if cores*data_depth > address_width:
-#        raise ImpossibleDataPacking(f"The data per address is larger than what the address can take...:\nADDRESS WIDTH: {address_width}\nTOTAL PACKED DATA: {cores*data_depth}")
-#    neurons.append(neurons_per_core)
-#    pixel_data = []
-#    core = 0
-#    core_neuron = 0
-#    for pixel in data:
-#       if core == cores:
-#           core = 0
-#           core_neuron += 1
-#       pixel_data[i] = data[core_neuron+neurons[core]]
-#       core += 1
-#    return pixel_data
+from pathlib import Path
 
 
-# We also need to send this to the device: Go through corsera module that shows how to do this
-# The idea here is that we have a usb device we can send messages to and then on the press of a button on the FPGA/from the python script we can request a new image/override the existing one.
+class BadCoreCount(Exception):
+    """The cores do not divide neatly into the neurons."""
 
-# This means that any address has the n pixel for every core.
-# address i --- pixel n --- core 0
-#           |-- pixel n --- core 1
-#           ...
-#           |-- pixel n --- core m
-#
-# This achieves true parallelisation on the address streaming which (I think) is a good thing?
-# I am guessing it also reduces the ammount of processing power it will take to create the cores?
 
-# Finally we need to pack the data so that it fits inside of the addresses based on the width of the bram in the chip. Given the standard is 36b wide we can assume the following:
+class ImpossibleDataPacking(Exception):
+    """The pixels for one address do not fit inside an address."""
 
-# def pack_data(pixel_data, core_count, address_width, data_depth):
-#    data = 0
-#    bit_shift = address_width/core_count - 1
-#    packing bits = address_width % core_count
-#    for i in range(len(pixel_data)/core_count):
-#        address = 0
-#        for j in range(core_count,,-1):
-#           address = address | pixel_data[i*j+j] << core_count * data_depth + packing_bits
-#        data += data << address_width | address
 
-# This should in theory pack the data in the following way:
-# | Address | Core | Pixel |
-# |---------|------|-------|
-# | 0x00000 |  4   |   0   |
-# | 0x00000 |  3   |   0   |
-# | 0x00000 |  2   |   0   |
-# | 0x00000 |  1   |   0   |
-# | 0x00000 |  Packing bits   |  -   |
+def packing_bits(core_count: int, address_width: int, data_depth: int) -> int:
+    """Unused low bits left over once every core's pixel is packed."""
+    return address_width - core_count * data_depth
 
-# final look at that address:
-# xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxx xxxx
-# ^        ^        ^        ^       ^
-# |        |        |        |       |
-# c4p0     c3p0     c2p0     c1p0    packing bits
 
-# I think this is correct. But I need to test it - Will assume this packing layout when desigining the input neuron.
+def validate(
+    pixel_count: int, core_count: int, address_width: int, data_depth: int
+) -> None:
+    if core_count < 1:
+        raise BadCoreCount(f"Need at least one core, got {core_count}")
+    if pixel_count % core_count:
+        raise BadCoreCount(
+            "Number of cores should divide neatly into the number of neurons!\n"
+            f"NEURONS: {pixel_count}\nCORES: {core_count}"
+        )
+    if core_count * data_depth > address_width:
+        raise ImpossibleDataPacking(
+            "The data per address is larger than what the address can take...:\n"
+            f"ADDRESS WIDTH: {address_width}\n"
+            f"TOTAL PACKED DATA: {core_count * data_depth}"
+        )
+
+
+def sort_pixels(
+    data, core_count: int, address_width: int, data_depth: int
+) -> list[int]:
+    """Reorder sequential pixels into core-interleaved order.
+
+    The result is grouped by address: entry i * core_count + c is the pixel
+    that core c needs at address i, which is pixel c * neurons_per_core + i of
+    the original image.
+    """
+    data = list(data)
+    validate(len(data), core_count, address_width, data_depth)
+
+    neurons_per_core = len(data) // core_count
+    return [
+        data[core * neurons_per_core + offset]
+        for offset in range(neurons_per_core)
+        for core in range(core_count)
+    ]
+
+
+def pack_data(
+    sorted_pixels, core_count: int, address_width: int, data_depth: int
+) -> list[int]:
+    """Pack core-interleaved pixels into one bram word per address."""
+    sorted_pixels = list(sorted_pixels)
+    validate(len(sorted_pixels), core_count, address_width, data_depth)
+
+    pad = packing_bits(core_count, address_width, data_depth)
+    mask = (1 << data_depth) - 1
+
+    words = []
+    for base in range(0, len(sorted_pixels), core_count):
+        word = 0
+        for core in range(core_count):
+            pixel = sorted_pixels[base + core] & mask
+            word |= pixel << (pad + core * data_depth)
+        words.append(word)
+    return words
+
+
+def pack_image(
+    data, core_count: int, address_width: int, data_depth: int
+) -> list[int]:
+    """sort_pixels + pack_data, i.e. a whole image ready for the pixel buffer."""
+    return pack_data(
+        sort_pixels(data, core_count, address_width, data_depth),
+        core_count,
+        address_width,
+        data_depth,
+    )
+
+
+def to_memh(words, address_width: int) -> str:
+    """Render packed words as $readmemh text for the pixel buffer's INIT_DATA."""
+    digits = -(-address_width // 4)
+    return "".join(format(word, f"0{digits}x") + "\n" for word in words)
+
+
+def write_memh(words, address_width: int, export_path: Path) -> Path:
+    export_path = Path(export_path)
+    export_path.parent.mkdir(parents=True, exist_ok=True)
+    export_path.write_text(to_memh(words, address_width))
+    return export_path

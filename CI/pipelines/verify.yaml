@@ -1,13 +1,10 @@
-title: Main CI Pipeline
-description: Does the complete flow from linting to synthesis
+title: Verify Pipeline
+description: Formats and lints files without building anything
 steps:
-  - task: format
-    config:
-      style: encephelopod
   - task: lint
     config:
+      format: True
       fail-on-warning: False
       verbose: False
       fix-warnings: True
       fix-errors: True
-      reformat: True

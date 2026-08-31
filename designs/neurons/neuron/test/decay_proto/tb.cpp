@@ -263,7 +263,7 @@ int test_cleanup(Vdecay_proto *dut) {
 	}
 
 	printf("dut->connection_count == 0: ");
-	if (dut->decay_proto->connection_count != 0) {
+	if (dut->connection_count != 0) {
 		fail=1;
 		printf("Fail\n");	
 	} else {
@@ -295,18 +295,19 @@ int main(int argc, char **argv) {
 	VerilatedContext context;
 	context.commandArgs(argc, argv);
 
-	int *tests_passed = 0;
-	int *tests_failed = 0;
-
 	Vdecay_proto *dut = new Vdecay_proto(&context);
+	int fails = 0;
+
 	printf("=== Test Reset ===\n");
-	test_reset(dut);
+	fails += test_reset(dut);
 
 	printf("=== Test Stream ===\n");
-	test_stream(dut);
+	fails += test_stream(dut);
 
 	printf("=== Test cleanup ===\n");
-	test_cleanup(dut);
+	fails += test_cleanup(dut);
 
-	return 0;
+	printf("=== %s: %d failing test(s) ===\n", fails ? "FAIL" : "PASS", fails);
+	delete dut;
+	return fails;
 }

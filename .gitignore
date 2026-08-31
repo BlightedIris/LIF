@@ -15,3 +15,5 @@ incremental_db/**
 *.pth
 **/weights/**
 Session.vim
+.nvim
+modules/

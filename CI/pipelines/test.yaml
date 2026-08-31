@@ -1,0 +1,5 @@
+title: Test Pipeline
+description: Builds and runs the test bench of every module that has one (module/test/<module>/tb.cpp + tb.yaml)
+steps:
+  - task: test
+    config: {}

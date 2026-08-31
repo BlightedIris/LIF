@@ -20,7 +20,7 @@ module bram #(
 );
 
   (* ram_style = "block" *)
-  logic [ADDR_WIDTH-1:0] ram[ADDR_COUNT];
+  logic [ADDR_WIDTH-1:0] ram[ADDR_COUNT]  /*verilator public*/;
   initial if (INIT_DATA != "") $readmemh(INIT_DATA, ram);
 
   always_ff @(posedge clk) begin
@@ -28,7 +28,7 @@ module bram #(
       entry <= 0;
     end else if (en) begin
       if (write) begin
-        ram[address] <= value;
+        ram[address] <= write_value;
       end else if (read) begin
         entry <= ram[address];
       end

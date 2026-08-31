@@ -9,12 +9,17 @@ from logging import ERROR
 
 logger = Logger.getLogger("CI")
 
-VALID_FILE_TYPES = [".sv", ".v"]
+VALID_FILE_TYPES = [".sv", ".v", ".py"]
+# "test" is skipped so test benches aren't picked up as modules themselves.
+SKIP_DIRS = ["cpp", "obj_dir", "__pycache__", "modules", "test"]
 
 def run_ci(files: list[Path], workflow: str | list[str]):
     for file in files:
-        if not file.is_dir() and (file.suffix not in VALID_FILE_TYPES):
-            logger.warning("Invalid file type... skipping")
+        if file.is_dir() and file.name in SKIP_DIRS:
+            continue
+
+        if not file.is_dir() and (file.suffix not in VALID_FILE_TYPES or file.name.startswith("__")):
+            logger.debug(f"Invalid file type: {file}... skipping")
             continue
 
         if Path(file).is_dir():
@@ -83,9 +88,10 @@ if __name__ == '__main__':
     argparse.add_argument(
         "-f", "--file",
         type=str,
-        required=True,
+        required=False,
+        default=["designs"],
         nargs="+",
-        help="The files to execute the workflow on. Can be a directory and it will be processed recursively."
+        help="The files to execute the workflow on. Can be a directory and it will be processed recursively. Defaults to designs."
     )
 
     argparse.add_argument(

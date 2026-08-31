@@ -3,6 +3,21 @@
 #include <cmath>
 #include <cstdio>
 #include <stdio.h>
+#include <string>
+
+// Parameters are handed to the test bench as plusargs (+NAME=value) by the
+// CI test runner so they stay in sync with the -G values the module was
+// verilated with.
+int get_param(int argc, char **argv, const char *name, int fallback) {
+	std::string prefix = std::string("+") + name + "=";
+	for (int i = 1; i < argc; i++) {
+		std::string arg(argv[i]);
+		if (arg.rfind(prefix, 0) == 0) {
+			return std::stoi(arg.substr(prefix.size()));
+		}
+	}
+	return fallback;
+}
 
 void print_result(int result) {
 	if (!result) {
@@ -223,36 +238,24 @@ int test_pop(Vfifo_ptr *dut, int fifo_depth) {
 	return fail;
 }
 
-void result_handle(int *tests_passed, int *tests_failed, int result) {
-	*tests_passed += !result;
-	*tests_failed += result;
-}
-
 int main(int argc, char **argv) {
 	VerilatedContext context;
 	context.commandArgs(argc, argv);
-	int depth = 0;
-	for (int i = 0; i < argc; i++) {
-		if (arg[i].starts_with("-GDEPTH=")) {
-			std::string value = arg[i].substr(8);
-			int depth = std::stoi(value);
-		}
-	}
-	int *tests_passed = 0;
-	int *tests_failed = 0;
+	int depth = get_param(argc, argv, "DEPTH", 4);
 
 	Vfifo_ptr *dut = new Vfifo_ptr(&context);
+	int fails = 0;
+
 	printf("=== Testing reset ===\n");
-	int result = test_reset(dut);
-	result_handle(tests_passed, tests_failed, result);
+	fails += test_reset(dut);
 
 	printf("=== Testing push ===\n");
-	result = test_push(dut, depth);
-	result_handle(tests_passed, tests_failed, result);
+	fails += test_push(dut, depth);
 
 	printf("=== Testing pop ===\n");
-	result = test_pop(dut, depth);
-	result_handle(tests_passed, tests_failed, result);
+	fails += test_pop(dut, depth);
 
-	return 0;
+	printf("=== %s: %d failing test(s) ===\n", fails ? "FAIL" : "PASS", fails);
+	delete dut;
+	return fails;
 }

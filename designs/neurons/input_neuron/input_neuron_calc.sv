@@ -1,186 +1,58 @@
+// One input-layer core: it owns the membrane state for its slice of the input
+// neurons and folds one pixel into one neuron per cycle.
+//
+// The parent sequences it as a two stage pipeline, because the state memory
+// reads on a clock edge:
+//   stage 0  drive rd_index         -> the state for that neuron is fetched
+//   stage 1  drive wr_index + pixel -> accumulate, spike, write the state back
+// wr_index is just rd_index delayed by the parent, so the parent can walk the
+// neurons one per cycle and keep both stages busy.
+//
+// Membrane state is not reset by rst: the parent walks every index once with
+// `clear` asserted after reset, which zeroes the memory without needing a
+// reset fanout across the whole array.
 module input_neuron_calc #(
-    parameter  int NEURON_COUNT,
-    localparam int NeuronCountDepth = $clog2(NEURON_COUNT),
-
-    parameter  int ADDR_COUNT,
-    localparam int AddrCountDepht = $clog2(ADDR_COUNT),
-    parameter  int ADDR_WIDTH,
-    parameter  int ENTRY_DEPTH,
-
-    parameter string INIT_DATA,
-
+    parameter int NEURON_COUNT,
+    parameter int DATA_DEPTH,
     parameter int POTENTIAL_DEPTH,
-    parameter int GATE_DEPTH,
-    parameter int DECAY_DEPTH,
-    parameter int REFRACTORY_POWER_DEPTH,
-    parameter int BIAS_DEPTH,
-    parameter int THRESHOLD_DEPTH,
+    parameter int THRESHOLD = (1 << DATA_DEPTH) - 1,
 
-    parameter  int DATA_DEPTH,
-    localparam int AddressPackingBits = ADDR_WIDTH % DATA_DEPTH,
-    localparam int PixelsPerAddress   = ADDR_WIDTH / DATA_DEPTH,
-
-    parameter int WRITE_FIFO_DEPTH
+    localparam int IndexDepth = $clog2(NEURON_COUNT)
 ) (
     input logic clk,
-    rst,
-    input logic [ADDR_WIDTH-1:0] pixel_data,
+    input logic [IndexDepth-1:0] rd_index,
+    input logic [IndexDepth-1:0] wr_index,
+    input logic update,
+    input logic clear,
+    input logic [DATA_DEPTH-1:0] pixel,
 
-    output logic done,
-    output [NEURON_COUNT-1:0] sOUTs
+    output logic sOUT
 );
 
-  logic ready = 0;
-  logic [NeuronCountDepth-1:0] neuron_ptr = '0;
-  logic sOUT = 0;
-  logic [ADDR_WIDTH-1:0] pixel_store = '0;
+  (* ram_style = "block" *)
+  logic [POTENTIAL_DEPTH-1:0] membrane[NEURON_COUNT]  /*verilator public*/;
+  logic [POTENTIAL_DEPTH-1:0] state_q;
 
-  // values
-  logic [ADDR_WIDTH-1:0] new_value = '0;
-  logic [AddrCountDepht-1:0] current_entry = '0;
-  logic [ADDR_WIDTH-1:0] entry_value = '0;
-  logic [AddrCountDepht-1:0] next_entry = '0;
-  logic [AddrCountDepht-1:0] write_f_address = '0;
-  logic [POTENTIAL_DEPTH-1:0] final_potential = '0;
+  logic [POTENTIAL_DEPTH-1:0] potential_out;
 
-  // signals
-  logic bad_address = '0;
-  logic mem_ready = '0;
-  logic decay_if_done = '0;
-
-  // actions
-  logic read_f = '0;
-  logic write_f = '0;
-  assign read_f = !decay_if_done && !write_f && !ready;
-
-
-  logic decay_calc_rst = 0 || rst;
-  logic decay_proto_rst = 0 || rst;
-  logic mem_rst = 0 || rst;
-
-  logic [WRITE_FIFO_DEPTH-1:0][AddrCountDepht-1:0] write_fifo_address;
-  logic [WRITE_FIFO_DEPTH-1:0][POTENTIAL_DEPTH-1:0] write_fifo_value;
-  logic [WRITE_FIFO_DEPTH-1:0] read_ptr;
-  logic [WRITE_FIFO_DEPTH-1:0] write_ptr;
-  logic full;
-  logic empty;
-  logic store;
-
-  fifo_ptr #(
-      .DEPTH(WRITE_FIFO_DEPTH)
-  ) neuron_state_ptr (
-      .clk (clk),
-      .rst (rst),
-      .push(store),
-      .pop (write_f),
-
-      .write_ptr(write_ptr),
-      .read_ptr(read_ptr),
-      .full(full),
-      .empty(empty)
-  );
-
-  always_ff @(posedge clk) begin
-    if (store && !full) begin
-      write_fifo_address[write_ptr] <= current_entry;
-      write_fifo_value[write_ptr] <= final_potential;
-      decay_calc_rst <= 0;
-    end
-    if (write_f && !empty) begin
-      write_f_address <= write_fifo_address[read_ptr];
-      new_value <= write_fifo_value[read_ptr];
-      sOUTs[neuron_ptr] <= sOUT;
-      neuron_ptr <= neuron_ptr + 1;
-      decay_calc_rst <= 1;
-    end else begin
-      decay_calc_rst <= 0;
-    end
-  end
-
-  always_ff @(posedge clk) begin
-    if (rst) begin
-      ready <= 0;
-    end else if (mem_ready && read_f) begin
-      if (next_entry == ADDR_COUNT) begin
-        ready <= 1;
-      end else begin
-        current_entry <= next_entry;
-        next_entry <= next_entry + 1;
-        ready <= 0;
-      end
-    end
-  end
-
-  bram #(
-      .ADDR_COUNT(ADDR_COUNT),
-      .ADDR_WIDTH(ADDR_WIDTH),
-      .INIT_DATA (INIT_DATA)
-  ) memory (
-      .clk(clk),
-      .rst(mem_rst),
-      .en(read_f || write_f),
-      .read(read_f),
-      .write(write_f),
-      .write_value(new_value),
-      .address(write_f ? write_f_address : current_entry),
-
-      .ready(mem_ready),
-      .invalid_addr(bad_address),
-      .entry(entry_value)
-  );
-
-  logic [POTENTIAL_DEPTH-1:0] membrane_potential;
-  logic [GATE_DEPTH-1:0] gate;
-  logic [DECAY_DEPTH-1:0] decay;
-  logic [REFRACTORY_POWER_DEPTH-1:0] refractory_power;
-  logic [BIAS_DEPTH-1:0] bias;
-  logic [THRESHOLD_DEPTH-1:0] threshold;
-
-  i_decay_proto #(
-      .ENTRY_DEPTH(ENTRY_DEPTH),
+  pixel_accumulator #(
       .POTENTIAL_DEPTH(POTENTIAL_DEPTH),
-      .GATE_DEPTH(GATE_DEPTH),
-      .DECAY_DEPTH(DECAY_DEPTH),
-      .REFRACTORY_POWER_DEPTH(REFRACTORY_POWER_DEPTH),
-      .BIAS_DEPTH(BIAS_DEPTH),
-      .THRESHOLD_DEPTH(THRESHOLD_DEPTH)
-  ) decay_protocol_if (
-      .clk(clk),
-      .start(read_f),
-      .ack(decay_if_done),
-      .rst(decay_proto_rst),
-      .entry(entry_value),
-      .membrane_potential(membrane_potential),
-      .gate(gate),
-      .decay(decay),
-      .refractory_power(refractory_power),
-      .bias(bias),
-      .threshold(threshold),
-      .done(decay_if_done),
-      .store(store)
-  );
-
-  i_decay_calc #(
-      .THRESHOLD_DEPTH,
-      .GATE_DEPTH,
-      .DECAY_DEPTH,
-      .REFRACTORY_POWER_DEPTH,
-      .POTENTIAL_DEPTH,
-      .BIAS_DEPTH
-  ) decay_calc (
-      .clk(clk),
-      .rst(decay_calc_rst),
-      .en(decay_if_done),
-      .pixel_data_in(pixel_data),
-      .bias(bias),
-      .threshold(threshold),
-      .refractory_power(refractory_power),
-      .decay(decay),
-      .gate(gate),
-      .final_potential(final_potential),
-      .valid_o(write_f),
+      .DATA_DEPTH(DATA_DEPTH),
+      .THRESHOLD(THRESHOLD)
+  ) accumulator (
+      .potential_in(state_q),
+      .pixel_data_in(pixel),
+      .potential_out(potential_out),
       .sOUT(sOUT)
   );
 
-endmodule
+  always_ff @(posedge clk) begin
+    state_q <= membrane[rd_index];
+    if (clear) begin
+      membrane[wr_index] <= '0;
+    end else if (update) begin
+      membrane[wr_index] <= potential_out;
+    end
+  end
 
+endmodule

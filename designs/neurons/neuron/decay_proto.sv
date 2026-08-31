@@ -19,6 +19,7 @@ module decay_proto #(
     input  logic [            ENTRY_DEPTH-1:0] entry,
     output logic [        POTENTIAL_DEPTH-1:0] membrane_potential,
     output logic [        POTENTIAL_DEPTH-1:0] weight_sum,
+    output logic [       CONNECTION_DEPTH-1:0] connection_count,
     output logic [             GATE_DEPTH-1:0] gate,
     output logic [            DECAY_DEPTH-1:0] decay,
     output logic [ REFRACTORY_POWER_DEPTH-1:0] refractory_power,
@@ -45,7 +46,6 @@ module decay_proto #(
   // count must reach connection_count + 2, so one bit wider than
   // CONNECTION_DEPTH covers the full range.
   logic [  CONNECTION_DEPTH:0] count  /*verilator public*/;
-  logic [CONNECTION_DEPTH-1:0] connection_count  /*verilator public*/;
   logic [ POTENTIAL_DEPTH-1:0] current_weight_sum  /*verilator public*/;
 
   always_ff @(posedge clk) begin

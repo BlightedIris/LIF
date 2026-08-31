@@ -10,21 +10,21 @@ logger = Logger.getLogger("ENCEPHELOPOD")
 TOOL = "verible-verilog-format"
 
 FORMAT_FLAGS = [
-        "--column_limit", "120",
-        "--indentation_spaces", "4",
-        "--assignment_statement_alignment", "align",
-        "--case_items_alignment", "align",
-        "--class_member_variable_alignment", "align",
-        "--distribution_items_alignment", "align",
-        "--enum_assignment_statement_alignment", "align",
-        "--formal_parameters_alignment", "align",
-        "--module_net_variable_alignment", "align",
-        "--named_port_alignment", "align",
-        "--port_declarations_alignment", "align",
-        "--port_declarations_right_align_packed_dimensions", "true",
-        "--port_declarations_right_align_unpacked_dimensions", "true",
-        "--struct_union_members_alignment", "align",
-        "--wrap_end_else_clauses", "true",
+        "--column_limit=120",
+        "--indentation_spaces=4",
+        "--assignment_statement_alignment=align",
+        "--case_items_alignment=align",
+        "--class_member_variable_alignment=align",
+        "--distribution_items_alignment=align",
+        "--enum_assignment_statement_alignment=align",
+        "--formal_parameters_alignment=align",
+        "--module_net_variable_alignment=align",
+        "--named_port_alignment=align",
+        "--port_declarations_alignment=align",
+        "--port_declarations_right_align_packed_dimensions=true",
+        "--port_declarations_right_align_unpacked_dimensions=true",
+        "--struct_union_members_alignment=align",
+        "--wrap_end_else_clauses=true",
     ]
 
 # ENTRY POINT
@@ -33,20 +33,19 @@ def format(file: Path, inplace: bool = True):
 
     logger.info("Formating %s", file)
 
+    flags = FORMAT_FLAGS.copy()
     if inplace:
-        FORMAT_FLAGS.extend(["--inplace", "true"])
+        flags.append("--inplace")
 
-    cmd = [TOOL] + FORMAT_FLAGS + [file.as_posix()]
+    cmd = [TOOL] + flags + [file.as_posix()]
 
     p = run(
         cmd,
-        capture_output=True, shell=True, text=True
+        capture_output=True, text=True
     )
     for line in p.stdout.splitlines():
-        logger.info(p.stdout)
+        logger.info(line)
     for line in p.stderr.splitlines():
-        if line == "true: No such file or directory":
-            continue
         logger.error(line)
 
 

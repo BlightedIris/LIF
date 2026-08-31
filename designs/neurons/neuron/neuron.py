@@ -13,26 +13,27 @@ logger = getLogger(__name__)
 
 PARAMS = SvParameters(
         type="int",
-        name=["threshold_depth", 
-              "gate_depth", 
-              "decay_depth",
-              "refractory_power_depth", 
-              "potential_depth", 
-              "bias_depth"],
+        name=["THRESHOLD_DEPTH",
+              "GATE_DEPTH",
+              "DECAY_DEPTH",
+              "REFRACTORY_POWER_DEPTH",
+              "POTENTIAL_DEPTH",
+              "BIAS_DEPTH"],
     ).parse()
 
 IO = [
     SvInput(name="clk", size="logic"),
     SvInput(name="rst", size="logic"),
     SvInput(name="en", size="logic"),
-    SvInput(name="sIN", size="logic [potential_depth-1:0]"),
-    SvInput(name="bias", size="logic [bias_depth-1:0]"),
-    SvInput(name="threshold", size="logic [threshold_depth-1:0]"),
-    SvInput(name="gate", size="logic [gate_depth-1:0]"),
-    SvInput(name="decay", size="logic [decay_depth-1:0]"),
-    SvInput(name="refractory_power", size="logic [refractory_power_depth-1:0]"),
-    SvOutput(name="final_potential", size="logic [potential_depth-1:0]"),
-    SvOutput(name="valid", size="logic"),
+    SvInput(name="weight_in", size="logic [POTENTIAL_DEPTH-1:0]"),
+    SvInput(name="potential_in", size="logic [POTENTIAL_DEPTH-1:0]"),
+    SvInput(name="bias", size="logic [BIAS_DEPTH-1:0]"),
+    SvInput(name="threshold", size="logic [THRESHOLD_DEPTH-1:0]"),
+    SvInput(name="gate", size="logic [GATE_DEPTH-1:0]"),
+    SvInput(name="decay", size="logic [DECAY_DEPTH-1:0]"),
+    SvInput(name="refractory_power", size="logic [REFRACTORY_POWER_DEPTH-1:0]"),
+    SvOutput(name="final_potential", size="logic [POTENTIAL_DEPTH-1:0]"),
+    SvOutput(name="valid_o", size="logic"),
     SvOutput(name="sOUT", size="logic")
 ]
 

@@ -1,0 +1,13 @@
+# Test configuration for input_neuron_calc (one input-layer core).
+# parameters are passed to verilator as -G<NAME>=<value> when building the
+# module, and to the test executable as +<NAME>=<value> when running it.
+# All paths are relative to the repo root (where python -m CI is run from).
+parameters:
+  NEURON_COUNT: 4
+  DATA_DEPTH: 8
+  POTENTIAL_DEPTH: 16
+  THRESHOLD: 255
+
+# pixel_accumulator is pulled in through a verilator library dir (-y).
+include-dirs:
+  - designs/neurons/input_neuron
