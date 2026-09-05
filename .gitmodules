@@ -1,0 +1,3 @@
+[submodule "ptsv"]
+	path = ptsv
+	url = git@github.com:BlightedIris/ptsv.git
