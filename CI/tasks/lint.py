@@ -2,6 +2,7 @@ from subprocess import run
 from pathlib import Path
 from lib.logger import Logger
 from CI.utils import check_tooling, check_valid_file_type, FailedStep
+from CI.utils import find_test_config, load_test_config, parameter_args
 from logging import FAILURE, SUCCESS
 
 logger: Logger = Logger.getLogger(__name__)
@@ -12,7 +13,6 @@ FAIL_ON_WARNING = False
 LINTABLE_FILES = [".sv", ".v"]
 FIX_WARNINGS = False
 FIX_ERRORS = False
-REFORMAT = True
 
 DEFAULTS = {
     "tool" : TOOL,
@@ -20,8 +20,7 @@ DEFAULTS = {
     "fail-on-warning" : FAIL_ON_WARNING,
     "lintable_files" : LINTABLE_FILES,
     "fix-warnings": FIX_WARNINGS,
-    "fix-errors" : FIX_ERRORS,
-    "reformat" : REFORMAT
+    "fix-errors" : FIX_ERRORS
 }
 
 def get_stats(problems):
@@ -38,11 +37,15 @@ def lint_file(file: Path, config: dict):
     if not config['fail-on-warning']:
         cmd.append("-Wno-fatal")
 
+    # Modules with defaultless parameters can't elaborate on their own, so
+    # reuse the parameter values (and -y dirs) from the module's tb.yaml.
+    cmd += parameter_args(load_test_config(find_test_config(file)))
+
     logger.debug(f"Running command: {' '.join(cmd + [file.as_posix()])}")
 
     proc = run(
         cmd + [file.as_posix()],
-        capture_output=True, text=True, shell=True)
+        capture_output=True, text=True)
 
     problems = {
         "file": str(file),
@@ -92,6 +95,11 @@ def entry(file: Path, config: dict = DEFAULTS):
     if not file.exists():
         logger.error(f"Path {file} does not exist.")
         return False
+
+    elif file.suffix not in config['lintable_files']:
+        # Not lintable (e.g. python modules) - let the rest of the pipeline run.
+        logger.info(f"{file} is not lintable. Skipping...")
+        return True
 
     elif check_valid_file_type(file, LINTABLE_FILES):
         try:

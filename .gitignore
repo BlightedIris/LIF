@@ -2,19 +2,22 @@ work
 *.ini
 *.wlf
 .venv
-.*
 *.log
 *.pyc
 data/
-modules/generated/**
-modules/*/cpp/*
-modules/*/bin/*
+**/cpp/**
 db/**
-output_files/**
 *.qpf
 *.qsf
 *.qws
 *.bak
-**/generated/**
 incremental_db/**
 *.pth
+**/weights/**
+Session.vim
+.nvim
+modules/
+# Deploy pipeline output: generated RTL, weights, the Quartus project
+# and the bitstream. All reproducible from a checkpoint.
+build/
+.claude

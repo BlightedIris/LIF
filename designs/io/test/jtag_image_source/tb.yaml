@@ -1,0 +1,11 @@
+# Test configuration for jtag_image_source.
+# parameters are passed to verilator as -G<NAME>=<value> when building the
+# module, and to the test executable as +<NAME>=<value> when running it.
+# All paths are relative to the repo root (where python -m CI is run from).
+#
+# ADDR_WIDTH matches the input layer's default memory word, and STATUS_WIDTH
+# is the 10 output neurons plus done and image_valid. tb.cpp hardcodes both;
+# keep the two in step.
+parameters:
+  ADDR_WIDTH: 36
+  STATUS_WIDTH: 12

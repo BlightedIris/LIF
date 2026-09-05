@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from logging import getLogger
 from pathlib import Path
 import re
@@ -66,9 +66,9 @@ class SvParameters:
 
 @dataclass
 class SvIO:
-    io_type: str
-    name: str
-    size: str
+    io_type: str = ""
+    name: str = ""
+    size: str = ""
     unpacked_size: str = str()
     value: str = ""
 
@@ -77,6 +77,43 @@ class SvIO:
 
     def match(self):
         return f".{self.name}({self.value if self.value else self.name})"
+
+@dataclass
+class SvInput(SvIO):
+    io_type: str = "input" 
+
+@dataclass
+class SvOutput(SvIO):
+    io_type: str = "output" 
+
+def _squash(text) -> str:
+    """Collapse runs of whitespace, so layout is not part of the comparison.
+
+    The formatter aligns port declarations by padding inside the brackets -
+    `logic [       POTENTIAL_DEPTH-1:0]` - which is the same declaration as
+    `logic [POTENTIAL_DEPTH-1:0]`. Comparing the raw strings meant that
+    formatting a file made every interface that referenced it stop matching,
+    which is a real failure the CI pipeline hit: lint reformats, then the very
+    next step cannot construct a Neuron.
+    """
+    squashed = re.sub(r"\s+", " ", str(text)).strip()
+    # The alignment padding sits just inside the brackets, so collapsing runs
+    # to a single space is not enough on its own.
+    squashed = re.sub(r"\[\s+", "[", squashed)
+    return re.sub(r"\s+\]", "]", squashed)
+
+
+def _squash_all(items: list):
+    """Whitespace-insensitive copies of a parameter or IO list, for diffing."""
+    return [
+        replace(
+            item,
+            size=_squash(item.size),
+            unpacked_size=_squash(item.unpacked_size),
+        )
+        for item in items
+    ]
+
 
 class InterfaceMismatch(Exception):
     def __init__(self, expected_interface, actual_interface) -> None:
@@ -89,7 +126,7 @@ class InterfaceMismatch(Exception):
 @dataclass
 class _Interface:
     name: str
-    io: list[SvIO]
+    io: list[SvInput|SvOutput]
     params: list[SvParameter]
     sv: Path | None
     
@@ -99,7 +136,7 @@ class _Interface:
         module_name: str = ""
 
         if self.sv:
-            lines = open(self.sv).read().splitlines()
+            lines = Path(self.sv).read_text().splitlines()
             module_name = self.sv.stem
             for line in lines:
                 if "parameter" in line:
@@ -113,20 +150,26 @@ class _Interface:
 
                 if "input" in line or "output" in line:
                     for io in re.finditer(IO_RE, line):
-                        sv_io.append(SvIO(
-                            io_type=io.group('io_type') or "",
+                        if io.group('io_type') == "input":
+                            sv_io.append(SvInput(
+                                size=io.group('size').strip() if io.group('size') else "",
+                                name=io.group('name') or "",
+                                unpacked_size=io.group('unpacked_size') or "",
+                            ))
+                        else:
+                            sv_io.append(SvOutput(
                             size=io.group('size').strip() if io.group('size') else "",
                             name=io.group('name') or "",
                             unpacked_size=io.group('unpacked_size') or "",
-                        ))
+                          ))
 
         return (module_name, sv_params, sv_io)
 
     def __post_init__(self):
         if self.sv:
             (name, params, io) = self.read_file()
-            actual_interface = [self.name, self.params, self.io]
-            expected_interface = [name, params, io]
+            actual_interface = [self.name, _squash_all(self.params), _squash_all(self.io)]
+            expected_interface = [name, _squash_all(params), _squash_all(io)]
             diff = DeepDiff(actual_interface, expected_interface)
             if diff:
                 print(dumps(diff, indent=4, default=str))

@@ -1,5 +1,5 @@
 from .utils.compiler_config import CompilerConfig
-from .utils.interface import SvIO, SvParameter
+from .utils.interface import SvIO, SvParameter, SvInput, SvOutput
 from .primitives.masked_linear import MaskedLinear
 from .primitives.neuron import _Neuron, _NeuronInterface
 
@@ -10,4 +10,6 @@ __all__ = [
     "MaskedLinear",
     "_Neuron", 
     "_NeuronInterface",
+    "SvOutput",
+    "SvInput"
 ]

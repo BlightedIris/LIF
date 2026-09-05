@@ -1,0 +1,11 @@
+# Test configuration for network.
+#
+# This is a python test bench, so there are no verilator parameters to set:
+# the network builds itself from designs/networks/network.py. What it does
+# need is room, because the hardware half of the bench verilates and simulates
+# the generated design once per core configuration (1, 2, 5 and an uneven
+# split), and each of those is a fresh build.
+#
+# The bench skips its hardware half by itself if verilator is missing, and its
+# MNIST half if data/ has no dataset and none can be downloaded.
+timeout: 900

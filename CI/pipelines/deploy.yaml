@@ -1,0 +1,67 @@
+title: Deploy Pipeline
+description: >
+  Everything, in order, from source to a board with a bitstream on it: lint,
+  run every test bench, train the network, check the trained network still
+  matches its reference model, synthesise it, and flash it.
+
+  The first two steps run per module. The rest act on the design as a whole, so
+  they run once, after every module has passed, and stop at the first failure -
+  there is no point synthesising a network whose tests failed, or flashing a
+  build that never happened.
+
+  Pins have to be filled in before this can get past synthesize; see
+  docs/quartus.md. Until then, set project-only on the synthesize step to write
+  the Quartus project without compiling it.
+steps:
+  # ---------------------------------------------------------------- verify
+  - task: lint
+    config:
+      fail-on-warning: False
+      verbose: False
+      fix-warnings: True
+      fix-errors: True
+
+  - task: test
+    config: {}
+
+  # ---------------------------------------------------------------- build
+  - task: train
+    config:
+      epochs: 3
+      timesteps: 8
+      cores: 2
+      loss: rate
+      encoding: rate
+      scaling-factor: 24
+      seed: 1
+      export-dir: build/rtl
+      checkpoint: build/model.pth
+
+  - task: test_trained
+    config:
+      timesteps: 8
+      cores: 2
+      export-dir: build/rtl
+      checkpoint: build/model.pth
+      min-accuracy: 0.15
+      require-simulation: True
+
+  # ---------------------------------------------------------------- deploy
+  - task: synthesize
+    config:
+      cores: 2
+      checkpoint: build/model.pth
+      export-dir: build/rtl
+      quartus-dir: build/quartus
+      project: lif
+      clock-mhz: 50.0
+      # Fill these in from your board's pin-out, or synthesize will stop and
+      # tell you to. docs/quartus.md says where to find them.
+      clock-pin: PIN_K14
+      reset-pin: PIN_AE9
+
+  - task: flash
+    config:
+      quartus-dir: build/quartus
+      project: lif
+      device-index: 1
