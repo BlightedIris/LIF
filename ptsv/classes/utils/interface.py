@@ -104,12 +104,19 @@ def _squash(text) -> str:
 
 
 def _squash_all(items: list):
-    """Whitespace-insensitive copies of a parameter or IO list, for diffing."""
+    """Whitespace-insensitive copies of a parameter or IO list, for diffing.
+
+    `value` is squashed as well as the sizes, which also normalises its type:
+    a default read out of a `.sv` file is always text, while one declared in
+    Python is usually the int it means. Comparing those raw made
+    `SvParameter(name="WIDTH", value=8)` fail against `parameter int WIDTH = 8`.
+    """
     return [
         replace(
             item,
             size=_squash(item.size),
             unpacked_size=_squash(item.unpacked_size),
+            value=_squash(item.value),
         )
         for item in items
     ]
@@ -146,6 +153,13 @@ class _Interface:
                             type=p.group('type') or "",
                             size=p.group('size').strip() if p.group('size') else "",
                             unpacked_size=p.group('unpacked_size') or "",
+                            # PARAM_RE has always captured the default value
+                            # and this dropped it, so `value` came back empty
+                            # whatever the file said. Since SvParameter
+                            # compares on `value` too, declaring the default
+                            # you actually expect made the check fail - the
+                            # only way to match was to leave it out.
+                            value=p.group('value') or "",
                         ))
 
                 if "input" in line or "output" in line:

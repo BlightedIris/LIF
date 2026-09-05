@@ -1,7 +1,7 @@
 [project]
 name = "ptsv"
 version = "0.1.0"
-description = "Add your description here"
+description = "Describe hardware as PyTorch modules and generate SystemVerilog from them"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

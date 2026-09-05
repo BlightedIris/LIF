@@ -1,15 +1,36 @@
-from .utils.compiler_config import CompilerConfig
-from .utils.interface import SvIO, SvParameter, SvInput, SvOutput
+from .primitives.layer import LayerHookup, _Layer, _LayerInterface
 from .primitives.masked_linear import MaskedLinear
+from .primitives.network import _Network, _NetworkInterface
 from .primitives.neuron import _Neuron, _NeuronInterface
+from .utils.compiler_config import CompilerConfig
+from .utils.interface import (
+    InterfaceMismatch,
+    SvIO,
+    SvInput,
+    SvOutput,
+    SvParameter,
+    SvParameters,
+    _Interface,
+)
 
 __all__ = [
-    "CompilerConfig",
+    # description
     "SvIO",
-    "SvParameter",
-    "MaskedLinear",
-    "_Neuron", 
-    "_NeuronInterface",
+    "SvInput",
     "SvOutput",
-    "SvInput"
+    "SvParameter",
+    "SvParameters",
+    "InterfaceMismatch",
+    "_Interface",
+    # primitives
+    "_Layer",
+    "_LayerInterface",
+    "_Network",
+    "_NetworkInterface",
+    "_Neuron",
+    "_NeuronInterface",
+    "LayerHookup",
+    "MaskedLinear",
+    # compiling
+    "CompilerConfig",
 ]
