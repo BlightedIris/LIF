@@ -1,0 +1,51 @@
+# Network architecture and generation settings.
+#
+#   uv run python training/training_loop.py --network-config designs/networks/config.yaml
+#
+# What is written here is the shape of the design: how many layers, how wide,
+# and how many computation cores each is cut into. It is read by everything
+# that builds a Network - the training loop, the synthesize step and the host
+# program - so all three agree on what the bitstream contains.
+#
+# This file reproduces the built-in default exactly. `Network()` with no config
+# still uses that default, so nothing breaks by leaving this alone.
+
+name: network
+
+# Computation cores per layer. One value applies to every layer; a list gives
+# each layer its own, and must then be as long as `layers`.
+#
+# Fewer, larger cores use fewer memory blocks. More cores finish a timestep in
+# fewer clocks. This has to match what the bitstream was built with - the host
+# interleaves the image across cores before sending it, so a mismatch shows up
+# as a scrambled picture rather than an error.
+core-counts: 1
+
+export-dir: build/rtl
+
+# Layers run in the order given. A hidden layer takes its `in-features` from
+# whatever precedes it, so only the first layer has to say how wide its input
+# is; set `in-features` explicitly to override that.
+layers:
+  # The input layer rate-encodes pixels. It has no weights and no leak - each
+  # neuron adds its own pixel to its own membrane and fires - so it takes an
+  # input range rather than a sparsity.
+  - type: input
+    neuron-count: 784
+    input-range: 255
+    inhibition: true
+
+  - type: hidden
+    neuron-count: 300
+    sparsity: 0.1
+
+  - type: hidden
+    neuron-count: 300
+    sparsity: 0.1
+
+  # The output layer. Its neuron count is how many classes the host reads back,
+  # so changing it means changing what the labels mean.
+  - type: hidden
+    neuron-count: 10
+    sparsity: 0.1
+    inhibition: true

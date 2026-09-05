@@ -6,12 +6,30 @@ from torch import nn
 
 from designs.layers.hidden_layer import HiddenLayer
 from designs.layers.input_layer import InputLayer
+from lib.config import ConfigError, read_yaml
 from ptsv import SvInput, SvOutput, SvParameter
 from ptsv.classes.primitives import _Network, _NetworkInterface
 from ptsv.classes.primitives.layer import LayerHookup
 
 IN_NEURONS = 784
 OUTPUT_C = 10
+
+# The default config file, and the settings a config file may name. Keeping
+# the set here rather than inferring it means a typo is an error instead of a
+# silently ignored line.
+CONFIG_FILE = Path(__file__).parent / "config.yaml"
+NETWORK_SETTINGS = {"name", "core_counts", "export_dir", "layers"}
+LAYER_SETTINGS = {
+    "input": {"type", "neuron_count", "input_range", "inhibition", "core_count"},
+    "hidden": {
+        "type",
+        "neuron_count",
+        "sparsity",
+        "in_features",
+        "inhibition",
+        "core_count",
+    },
+}
 
 PARAMS = [
     SvParameter(type="int", name="IN_NEURONS", value=IN_NEURONS),
@@ -44,6 +62,100 @@ class NetworkInterface(_NetworkInterface): ...
 
 
 @dataclass
+class NetworkConfig:
+    """A network's shape, as read from a config file."""
+
+    name: str = "network"
+    core_counts: int | list[int] | None = None
+    export_dir: Path | None = None
+    layers: list = field(default_factory=list)
+
+
+def _layer_from_spec(spec: dict, index: int, previous_width: int | None):
+    """Build one layer, taking its input width from whatever precedes it."""
+    if not isinstance(spec, dict):
+        raise ConfigError(f"layer {index} should be a mapping, not {type(spec).__name__}")
+
+    settings = {str(key).replace("-", "_"): value for key, value in spec.items()}
+    kind = settings.pop("type", None)
+    if kind not in LAYER_SETTINGS:
+        raise ConfigError(
+            f"layer {index} has type {kind!r}; expected one of "
+            f"{', '.join(sorted(LAYER_SETTINGS))}"
+        )
+
+    unknown = set(settings) - LAYER_SETTINGS[kind] - {"type"}
+    if unknown:
+        allowed = ", ".join(
+            sorted(key.replace("_", "-") for key in LAYER_SETTINGS[kind] - {"type"})
+        )
+        raise ConfigError(
+            f"layer {index} ({kind}) sets unknown option(s): "
+            f"{', '.join(sorted(key.replace('_', '-') for key in unknown))}.\n"
+            f"A{'n' if kind[0] in 'aeiou' else ''} {kind} layer takes: {allowed}"
+        )
+
+    if "neuron_count" not in settings:
+        raise ConfigError(f"layer {index} ({kind}) needs a neuron-count")
+
+    if kind == "input":
+        settings.setdefault("input_range", 255)
+        return InputLayer(**settings)
+
+    # A hidden layer reads whatever the layer before it produced, so the config
+    # only has to say how wide the first input is.
+    if "in_features" not in settings:
+        if previous_width is None:
+            raise ConfigError(
+                f"layer {index} (hidden) is first, so it cannot take its "
+                "in-features from a previous layer - set in-features explicitly"
+            )
+        settings["in_features"] = previous_width
+
+    if "sparsity" not in settings:
+        raise ConfigError(f"layer {index} (hidden) needs a sparsity")
+
+    return HiddenLayer(**settings)
+
+
+def layers_from_config(specs: list) -> list:
+    """Turn the `layers:` list of a config file into real layer objects."""
+    if not isinstance(specs, list) or not specs:
+        raise ConfigError("`layers` should be a non-empty list")
+
+    layers = []
+    previous_width = None
+    for index, spec in enumerate(specs):
+        layer = _layer_from_spec(spec, index, previous_width)
+        layers.append(layer)
+        previous_width = layer.interface.neuron_count
+    return layers
+
+
+def read_network_config(path: Path | str | None = None) -> NetworkConfig:
+    """Read a network config file into the settings Network needs."""
+    loaded = read_yaml(CONFIG_FILE if path is None else path)
+
+    settings = {str(key).replace("-", "_"): value for key, value in loaded.items()}
+    unknown = set(settings) - NETWORK_SETTINGS
+    if unknown:
+        allowed = ", ".join(sorted(key.replace("_", "-") for key in NETWORK_SETTINGS))
+        raise ConfigError(
+            f"{path or CONFIG_FILE} sets unknown option(s): "
+            f"{', '.join(sorted(key.replace('_', '-') for key in unknown))}.\n"
+            f"Known options are: {allowed}"
+        )
+
+    export_dir = settings.get("export_dir")
+    return NetworkConfig(
+        name=settings.get("name", "network"),
+        core_counts=settings.get("core_counts"),
+        export_dir=Path(export_dir) if export_dir is not None else None,
+        layers=settings.get("layers", []),
+    )
+
+
+@dataclass
 class GeneratedNetwork:
     """Everything a host needs to talk to what was just generated."""
 
@@ -66,7 +178,31 @@ class Network(_Network):
     the connection to the outside world. Everything else - how wide a layer is,
     how many cores it was cut into, what its module is called, which extra
     ports it needs - the network asks the layer for.
+
+    Constructing one with no arguments gives the built-in default shape.
+    `Network.from_config()` reads that shape out of a YAML file instead, so the
+    training loop, the synthesize step and the host program can be pointed at
+    one file and agree on what the bitstream contains.
     """
+
+    @classmethod
+    def from_config(
+        cls,
+        path: Path | str | None = None,
+        core_counts: int | list[int] | None = None,
+    ) -> "Network":
+        """Build a network from a config file.
+
+        `core_counts` overrides whatever the file says, so a caller that was
+        given one explicitly - a `--cores` flag, a pipeline setting - still
+        wins over the file.
+        """
+        config = read_network_config(path)
+        return cls(
+            name=config.name,
+            layers=layers_from_config(config.layers) if config.layers else None,
+            core_counts=core_counts if core_counts is not None else config.core_counts,
+        )
 
     def __init__(self, **kwargs):
         super().__init__()
@@ -402,3 +538,22 @@ module {network_name} (
 {instantiations}
 endmodule
 """
+
+
+def build_network(
+    core_counts: int | list[int] | None = None,
+    config: Path | str | None = None,
+) -> Network:
+    """The one way to build a Network, so every consumer agrees on its shape.
+
+    The training loop, the synthesize step and the host program all have to
+    construct the same network or the weights, the bitstream and the image
+    packing quietly stop matching. Routing all three through here means a
+    config file is enough to keep them together.
+
+    `core_counts` still wins over the file when it was given explicitly, since
+    it usually comes from a flag or a pipeline setting the caller meant.
+    """
+    if config is None:
+        return Network(core_counts=core_counts)
+    return Network.from_config(config, core_counts=core_counts)

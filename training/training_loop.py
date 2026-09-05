@@ -14,6 +14,12 @@ first and the RTL follows. Two consequences run through this file:
 
     uv run python training/training_loop.py --epochs 3 --cores 2 --save model.pth
     uv run python training/training_loop.py --load model.pth --cores 5 --export-dir build
+    uv run python training/training_loop.py --config training/config.yaml
+
+Settings can come from a YAML file instead of the command line. The order of
+precedence is command line, then the config file, then the defaults here, so a
+config can be kept under version control and one-off runs can still override a
+single value without editing it.
 """
 
 from dataclasses import dataclass
@@ -24,9 +30,15 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 
-from designs import Network
+from designs import Network, build_network
+from lib.config import ConfigError, load_config
 
 DATA_ROOT = "./data"
+
+# Settings that name a file or directory. YAML has no path type and argparse
+# only applies `type=` to strings it took off the command line, so anything
+# arriving from a config file has to be converted explicitly.
+PATH_SETTINGS = {"export_dir", "save", "load"}
 
 # Sparsity of the connection masks, and the pruning thresholds that go with
 # them. Kept here rather than in the model so an experiment can change them
@@ -271,6 +283,7 @@ def train(
     max_batches: int | None = None,
     seed: int | None = None,
     log_every: int = 100,
+    network_config: Path | None = None,
 ) -> Network:
     device = device or default_device()
     if seed is not None:
@@ -282,7 +295,7 @@ def train(
     # core_counts is handed straight to the layers: it decides how many
     # computation cores each is generated with and nothing about the maths, so
     # a model can be retrained or re-exported at any width.
-    model: Network = Network(core_counts=core_counts).to(device)
+    model: Network = build_network(core_counts, network_config).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
 
     print(f"device {device} | loss {loss} | encoding {encoding} | T {T}")
@@ -353,7 +366,20 @@ def export(model: Network, export_dir: Path, network_name: str = "network", core
 def main(argv=None) -> int:
     from argparse import ArgumentParser
 
-    parser = ArgumentParser(description="Train an SNN on MNIST and export it to RTL.")
+    # --config has to be read before anything else, because its values become
+    # the defaults the rest of the arguments are parsed against. That is what
+    # makes the command line win over the file without having to know which
+    # flags were actually typed.
+    pre = ArgumentParser(add_help=False)
+    pre.add_argument("--config", type=Path, default=None,
+                     help="YAML file of settings. The command line overrides it; "
+                          "see training/config.yaml.")
+    pre_args, _ = pre.parse_known_args(argv)
+
+    parser = ArgumentParser(
+        parents=[pre],
+        description="Train an SNN on MNIST and export it to RTL.",
+    )
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--timesteps", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=64)
@@ -384,13 +410,32 @@ def main(argv=None) -> int:
                              "training again.")
     parser.add_argument("--load", type=Path, default=None,
                         help="Skip training and export these weights instead.")
+    parser.add_argument("--network-config", type=Path, default=None,
+                        help="YAML describing the network's shape. Defaults to "
+                             "the built-in one; see designs/networks/config.yaml.")
+
+    if pre_args.config:
+        # Parsing an empty command line gives every setting and its default,
+        # which is exactly the set a config file is allowed to name.
+        known = vars(parser.parse_args([]))
+        known.pop("config", None)
+        try:
+            parser.set_defaults(
+                **load_config(pre_args.config, known=known, paths=PATH_SETTINGS)
+            )
+        except ConfigError as error:
+            parser.error(str(error))
+
     args = parser.parse_args(argv)
 
-    cores = args.cores[0] if len(args.cores) == 1 else args.cores
+    # --cores takes a list, but a config file naturally writes `cores: 2`.
+    cores = args.cores
+    if isinstance(cores, (list, tuple)):
+        cores = cores[0] if len(cores) == 1 else list(cores)
     device = args.device or default_device()
 
     if args.load:
-        model = Network(core_counts=cores)
+        model = build_network(cores, args.network_config)
         model.load_state_dict(torch.load(args.load, map_location="cpu"))
         print(f"Loaded {args.load}")
     else:
@@ -406,6 +451,7 @@ def main(argv=None) -> int:
             loss=args.loss,
             max_batches=args.max_batches,
             seed=args.seed,
+            network_config=args.network_config,
         )
 
     if args.save:

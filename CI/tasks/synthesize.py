@@ -36,6 +36,9 @@ DEFAULTS = {
     # Generate the project but stop before compiling. Useful for checking the
     # project on a machine with no Quartus.
     "project-only": False,
+    # YAML describing the network's shape. None uses the built-in default;
+    # it has to agree with whatever trained the checkpoint.
+    "network-config": None,
     "timeout": 7200,
 }
 
@@ -60,7 +63,7 @@ def entry(file, config: dict = DEFAULTS) -> bool:
 
     import torch
 
-    from designs.networks.network import Network
+    from designs.networks.network import build_network
     from designs.networks.quartus import CYCLONE_V_SX, Board, generate_project
 
     checkpoint = Path(config["checkpoint"])
@@ -70,7 +73,7 @@ def entry(file, config: dict = DEFAULTS) -> bool:
         )
         return False
 
-    model = Network(core_counts=config["cores"])
+    model = build_network(config["cores"], config["network-config"])
     model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
 
     # Absolute, because the weight paths are baked into the generated RTL as

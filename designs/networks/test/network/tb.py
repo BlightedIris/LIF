@@ -28,7 +28,15 @@ import simulate
 
 from designs.layers.hidden_layer import HiddenLayer
 from designs.layers.input_layer import InputLayer
-from designs.networks.network import GeneratedNetwork, Network
+from designs.networks.network import (
+    CONFIG_FILE,
+    GeneratedNetwork,
+    Network,
+    build_network,
+    layers_from_config,
+    read_network_config,
+)
+from lib.config import ConfigError
 
 IN_NEURONS = mnist.PIXELS  # 784
 HIDDEN = 64
@@ -514,6 +522,97 @@ class TestAgainstHardware(unittest.TestCase):
                 [simulate.to_bits(word, OUTPUTS) for word in blank],
                 network.reference_run([0] * IN_NEURONS, TIMESTEPS),
             )
+
+
+class TestConfigFile(unittest.TestCase):
+    """The shipped config has to describe the built-in default exactly.
+
+    If these drift, a run that passes --network-config quietly builds a
+    different network from one that does not, and the first sign of it is a
+    board that disagrees with the host.
+    """
+
+    @staticmethod
+    def shape(network):
+        return [
+            (type(layer).__name__, layer.interface.neuron_count)
+            for layer in network.interface.layers
+        ]
+
+    def test_the_shipped_config_matches_the_built_in_default(self):
+        self.assertEqual(
+            self.shape(Network()),
+            self.shape(Network.from_config(CONFIG_FILE)),
+        )
+
+    def test_in_features_are_taken_from_the_previous_layer(self):
+        configured = Network.from_config(CONFIG_FILE)
+        widths = [
+            getattr(layer.interface, "in_features", None)
+            for layer in configured.interface.layers
+        ]
+        default = [
+            getattr(layer.interface, "in_features", None)
+            for layer in Network().interface.layers
+        ]
+        self.assertEqual(widths, default)
+
+    def test_inhibition_survives_the_round_trip(self):
+        self.assertEqual(
+            [l.interface.inhibition for l in Network.from_config(CONFIG_FILE).interface.layers],
+            [l.interface.inhibition for l in Network().interface.layers],
+        )
+
+    def test_core_counts_given_explicitly_beat_the_file(self):
+        self.assertEqual(Network.from_config(CONFIG_FILE, core_counts=3).core_counts,
+                         [3, 3, 3, 3])
+
+    def test_build_network_without_a_config_is_the_default(self):
+        self.assertEqual(self.shape(build_network()), self.shape(Network()))
+
+    def test_the_config_carries_no_unknown_settings(self):
+        # read_network_config raises on anything it does not recognise, so
+        # this fails the moment the file and the loader disagree.
+        config = read_network_config(CONFIG_FILE)
+        self.assertEqual(config.name, "network")
+        self.assertEqual(len(config.layers), 4)
+
+
+class TestConfigErrors(unittest.TestCase):
+    """A config file that is wrong should say so, not quietly do something else."""
+
+    def build(self, layers):
+        return layers_from_config(layers)
+
+    def test_an_unknown_layer_option_is_rejected(self):
+        with self.assertRaises(ConfigError) as caught:
+            self.build([{"type": "input", "neuron-count": 8, "sparsity": 0.1}])
+        self.assertIn("sparsity", str(caught.exception))
+
+    def test_an_unknown_layer_type_is_rejected(self):
+        with self.assertRaises(ConfigError):
+            self.build([{"type": "output", "neuron-count": 8}])
+
+    def test_a_hidden_layer_first_needs_explicit_in_features(self):
+        with self.assertRaises(ConfigError) as caught:
+            self.build([{"type": "hidden", "neuron-count": 8, "sparsity": 0.1}])
+        self.assertIn("in-features", str(caught.exception))
+
+    def test_a_missing_neuron_count_is_rejected(self):
+        with self.assertRaises(ConfigError):
+            self.build([{"type": "input", "input-range": 255}])
+
+    def test_an_empty_layer_list_is_rejected(self):
+        with self.assertRaises(ConfigError):
+            self.build([])
+
+    def test_layers_chain_their_widths(self):
+        layers = self.build([
+            {"type": "input", "neuron-count": 16, "input-range": 255},
+            {"type": "hidden", "neuron-count": 8, "sparsity": 0.5},
+            {"type": "hidden", "neuron-count": 4, "sparsity": 0.5},
+        ])
+        self.assertEqual([l.interface.in_features for l in layers], [16, 16, 8])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,51 @@
+# Training configuration.
+#
+#   uv run python training/training_loop.py --config training/config.yaml
+#
+# Anything given on the command line wins over what is set here, and anything
+# left out here falls back to the script's own default. An unknown key is an
+# error rather than a silent no-op, so a typo shows up immediately.
+
+# ------------------------------------------------------------------ run
+epochs: 1
+timesteps: 8
+batch-size: 64
+learning-rate: 0.001
+
+# null seeds from the system entropy; set an integer to make a run repeatable.
+seed: null
+# null picks cuda when there is one, otherwise cpu.
+device: null
+
+# ------------------------------------------------------ what is optimised
+# `rate` counts spikes, which is how the network is actually read out. The
+# others are there for comparison.
+loss: rate
+# `rate` matches the generated hardware. `latency` does not.
+encoding: rate
+
+# ------------------------------------------------------------- quantising
+# What the trained floats are multiplied by before rounding into the
+# hardware's integer fields. Accuracy is measured after this, because this is
+# the model that gets built.
+scaling-factor: 24
+
+# ---------------------------------------------------------------- export
+# Computation cores per layer. One value applies to every layer; a list gives
+# each layer its own. Must match what the bitstream is built with.
+cores: 1
+export-dir: training/generated
+
+# ------------------------------------------------------------ checkpoints
+# Where to write the trained weights, so the design can be re-exported at
+# another core count without training again. null writes nothing.
+save: null
+# Skip training and export these weights instead. null trains.
+load: null
+
+# --------------------------------------------------------------- shortcuts
+# Stop each epoch early, for smoke testing the train -> quantise -> export
+# path without waiting for a real run.
+max-batches: null
+# Skip the post-quantisation accuracy measurement.
+skip-test: false

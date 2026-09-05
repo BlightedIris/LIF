@@ -16,7 +16,7 @@ from pathlib import Path
 
 import torch
 
-from designs.networks.network import Network
+from designs.networks.network import Network, build_network
 from host.network import RemoteNetwork
 from host.transport import LoopbackTransport, TransportError, VirtualJtagTransport
 
@@ -37,8 +37,9 @@ def load_pixels(source: str) -> tuple[list[int], int | None]:
     return [int(value) for value in image.tobytes()], None
 
 
-def build_model(core_counts, checkpoint: Path | None) -> Network:
-    model = Network(core_counts=core_counts)
+def build_model(core_counts, checkpoint: Path | None,
+                network_config: Path | None = None) -> Network:
+    model = build_network(core_counts, network_config)
     if checkpoint:
         model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
     return model.to("cpu")
@@ -75,6 +76,9 @@ def main(argv=None) -> int:
                         help="Seconds between images when looping.")
     parser.add_argument("--cable", type=str, default=None,
                         help="JTAG cable name; the first one found by default.")
+    parser.add_argument("--network-config", type=Path, default=None,
+                        help="YAML describing the network's shape. Must match "
+                             "what the bitstream was built with.")
     parser.add_argument("--show", action="store_true",
                         help="Draw each image before sending it.")
     parser.add_argument("--dry-run", action="store_true",
@@ -86,7 +90,7 @@ def main(argv=None) -> int:
         parser.error("give at least one --mnist index or --image path")
 
     cores = args.cores[0] if len(args.cores) == 1 else args.cores
-    model = build_model(cores, args.checkpoint)
+    model = build_model(cores, args.checkpoint, args.network_config)
     layer = model.input_layer
     if layer is None:
         parser.error("the model has no input layer to send an image to")
