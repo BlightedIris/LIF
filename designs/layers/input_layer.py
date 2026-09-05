@@ -464,11 +464,8 @@ module {MODULE} #(
     // The brightest pixel the format can carry, so a fully bright pixel fires
     // every timestep.
     parameter int THRESHOLD = {self.threshold},
-    parameter string INIT_DATA = "{init_data}",
-
-    localparam int NeuronsPerCore = NEURON_COUNT / CORE_COUNT,
-    localparam int PackingBits = ADDR_WIDTH - CORE_COUNT * DATA_DEPTH,
-    localparam int IndexDepth = (NeuronsPerCore <= 1) ? 1 : $clog2(NeuronsPerCore)
+    // Untyped rather than `string`; Quartus rejects a string-typed parameter.
+    parameter INIT_DATA = "{init_data}"
 ) (
     input logic clk,
     input logic rst,
@@ -484,6 +481,13 @@ module {MODULE} #(
     output logic [NEURON_COUNT-1:0] sOUTs,
     output logic done
 );
+
+  // Derived widths. These sit here rather than in the parameter port list
+  // because Quartus rejects `localparam` there - it is SystemVerilog-2009 and
+  // Quartus stops at 2005.
+  localparam int NeuronsPerCore = NEURON_COUNT / CORE_COUNT;
+  localparam int PackingBits = ADDR_WIDTH - CORE_COUNT * DATA_DEPTH;
+  localparam int IndexDepth = (NeuronsPerCore <= 1) ? 1 : $clog2(NeuronsPerCore);
 
   localparam logic [1:0] StClear = 2'd0;
   localparam logic [1:0] StIdle = 2'd1;

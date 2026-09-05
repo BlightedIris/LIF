@@ -72,7 +72,13 @@ def entry(file, config: dict = DEFAULTS) -> bool:
 
     model = Network(core_counts=config["cores"])
     model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
-    generated = model.to("cpu").generate_network(Path(config["export-dir"]), "network")
+
+    # Absolute, because the weight paths are baked into the generated RTL as
+    # $readmemh arguments and Quartus runs from the project directory. A
+    # relative export dir resolves against build/quartus rather than the repo
+    # root, and Quartus makes that a hard error rather than a warning.
+    export_dir = Path(config["export-dir"]).resolve()
+    generated = model.to("cpu").generate_network(export_dir, "network")
 
     board = Board(
         name=config.get("board") or CYCLONE_V_SX.name,

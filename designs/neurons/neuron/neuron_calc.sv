@@ -9,14 +9,11 @@ module neuron_calc #(
     parameter int PREV_LAYER_NEURON_COUNT,
     parameter int NEURON_COUNT,
 
-    localparam int NeuronCountDepth = $clog2(NEURON_COUNT) + 1,
-
     // memory
-    parameter int    ADDR_COUNT,
-    parameter int    ADDR_WIDTH,
-    parameter string INIT_DATA,
-
-    localparam int AddrCountDepht = $clog2(ADDR_COUNT),
+    parameter int ADDR_COUNT,
+    parameter int ADDR_WIDTH,
+    // Untyped rather than `string`; see bram.sv.
+    parameter     INIT_DATA = "",
 
     // decay interface
     parameter int ENTRY_DEPTH,
@@ -35,9 +32,7 @@ module neuron_calc #(
     // 2**WRITE_FIFO_DEPTH records before wrapping. Every array indexed by one
     // of its pointers has to be that big or the pointer runs off the end of
     // it once a core has more neurons than the array has slots.
-    parameter int WRITE_FIFO_DEPTH,
-
-    localparam int WriteFifoSlots = 1 << WRITE_FIFO_DEPTH
+    parameter int WRITE_FIFO_DEPTH
 ) (
     input logic                               clk,
     rst,
@@ -46,6 +41,14 @@ module neuron_calc #(
     output logic [NEURON_COUNT-1:0] sOUTs,
     output logic                    ready
 );
+
+    // Derived widths. These live here rather than in the parameter list above
+    // because Quartus' Verilog front end rejects `localparam` inside an ANSI
+    // parameter port list - that is a SystemVerilog-2009 feature and Quartus
+    // stops at 2005.
+    localparam int NeuronCountDepth = $clog2(NEURON_COUNT) + 1;
+    localparam int AddrCountDepht = $clog2(ADDR_COUNT);
+    localparam int WriteFifoSlots = 1 << WRITE_FIFO_DEPTH;
 
     // entry_value is read out of `ram` at ADDR_WIDTH and fed straight into
     // decay_proto's ENTRY_DEPTH-wide entry input, so the two must agree.

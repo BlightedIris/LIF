@@ -7,6 +7,7 @@ that, so swapping the USB-Blaster for a UART or an HPS bridge later means
 writing one class, not touching the rest.
 """
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -165,9 +166,22 @@ exit $failed
             )
         return cables[0]
 
+    @staticmethod
+    def _tcl_literal(value: str) -> str:
+        """Quote a string so Tcl passes it through as text.
+
+        Cable names carry their USB address in brackets - "CV SoCKit
+        [5-2.3.4]" - and Tcl runs command substitution on [...] even inside
+        double quotes, so an unescaped name gets *evaluated*: it reports
+        `invalid command name "5-2.3.4"` rather than opening the device.
+        """
+        return '"' + re.sub(r'([\[\]$\\"])', r"\\\1", value) + '"'
+
     def _preamble(self) -> str:
+        hardware = self._tcl_literal(self.hardware)
         return f"""
-open_device -hardware_name "{self.hardware}" -device_name [lindex [get_device_names -hardware_name "{self.hardware}"] {self.device - 1}]
+set hw {hardware}
+open_device -hardware_name $hw -device_name [lindex [get_device_names -hardware_name $hw] {self.device - 1}]
 device_lock -timeout 10000
 """
 

@@ -24,9 +24,7 @@
 // a new word without another full pass through update-DR.
 module jtag_image_source #(
     parameter int ADDR_WIDTH,
-    parameter int STATUS_WIDTH,
-
-    localparam int ShiftWidth = (ADDR_WIDTH > STATUS_WIDTH) ? ADDR_WIDTH : STATUS_WIDTH
+    parameter int STATUS_WIDTH
 ) (
     // ------------------------- JTAG side (tck) -------------------------
     input  logic       tck,
@@ -48,6 +46,8 @@ module jtag_image_source #(
 
     input logic [STATUS_WIDTH-1:0] status
 );
+
+    localparam int ShiftWidth = (ADDR_WIDTH > STATUS_WIDTH) ? ADDR_WIDTH : STATUS_WIDTH;
 
     localparam logic [1:0] IrData = 2'd1;
     localparam logic [1:0] IrControl = 2'd2;

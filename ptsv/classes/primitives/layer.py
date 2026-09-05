@@ -41,7 +41,7 @@ class _Layer(nn.Module):
     @abstractmethod
     def create_layer_file(self, export_path: Path) -> Any: ...
 
-
+    def set_core_count(self, *args, **kwargs) -> Any: ...
 
 @dataclass
 class LayerHookup:

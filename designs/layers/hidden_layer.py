@@ -39,11 +39,6 @@ class BAD_KWARG(Exception):
         super().__init__(*args)
         self.msg = msg
 
-
-def bad_kwargs(value, param: str):
-    raise BAD_KWARG(f"BAD KWARG:\nPARAM: {param}\nVALUE: {value}")
-
-
 class TooManySources(Exception):
     """More source neurons than a synapse index can address."""
 
@@ -123,9 +118,6 @@ class HiddenLayer(_Layer):
                     DECAY_DEPTH=12,
                     REFRACTORY_POWER_DEPTH=12,
                     BIAS_DEPTH=12,
-                    # Must match B_THRESHOLD: decay_proto slices the threshold
-                    # out of the low THRESHOLD_DEPTH bits of word 1, so a
-                    # wider value here would eat into the gate above it.
                     THRESHOLD_DEPTH=18,
                 ),
                 core_count=core_count,
@@ -136,9 +128,6 @@ class HiddenLayer(_Layer):
         self.linear = self.interface.linear
         self.neuron = self.interface.neuron
 
-    # ------------------------------------------------------------------
-    # cores
-    # ------------------------------------------------------------------
     def set_core_count(self, core_count: int) -> None:
         """Tell the layer how many neuron_calc cores to spread itself over.
 
@@ -179,12 +168,6 @@ class HiddenLayer(_Layer):
 
     @property
     def spike_count(self) -> int:
-        """Width of the spike vector the cores are fed.
-
-        With inhibition the layer's own previous spikes are appended above the
-        previous layer's, so a synapse index of `in_features + j` refers to
-        this layer's neuron j.
-        """
         return self.interface.in_features + (
             self.interface.neuron_count if self.interface.inhibition else 0
         )
@@ -598,12 +581,6 @@ endmodule
         return export_path
 
     def instantiate_layer(self, *args, **kwargs) -> LayerHookup:
-        """Tell the network how to wire this layer in.
-
-        The network does not know how wide this layer is, what it is called or
-        how many cores it was cut into - the layer does, so it hands back the
-        declarations and the instantiation ready to paste.
-        """
         index = kwargs["index"]
         source = kwargs.get("source", "'0")
         module = f"layer_{index}"

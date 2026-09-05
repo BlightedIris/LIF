@@ -1,8 +1,6 @@
 module image_loader #(
     parameter int ADDR_COUNT,
-    parameter int ADDR_WIDTH,
-
-    localparam int AddrDepth = $clog2(ADDR_COUNT)
+    parameter int ADDR_WIDTH
 ) (
     input logic clk,
     input logic rst,
@@ -16,10 +14,12 @@ module image_loader #(
     output logic image_valid,
 
     // pixel buffer write port
-    output logic                  wr_en,
-    output logic [ AddrDepth-1:0] wr_addr,
-    output logic [ADDR_WIDTH-1:0] wr_data
+    output logic                          wr_en,
+    output logic [$clog2(ADDR_COUNT)-1:0] wr_addr,
+    output logic [        ADDR_WIDTH-1:0] wr_data
 );
+
+    localparam int AddrDepth = $clog2(ADDR_COUNT);
 
     // One bit wider than the address so the pointer can reach ADDR_COUNT when
     // ADDR_COUNT is a power of two.

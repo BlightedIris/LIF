@@ -233,7 +233,9 @@ class TestGeneration(unittest.TestCase):
         self.assertIn("endmodule", source)
 
     def test_the_init_data_path_is_quoted(self):
-        # `parameter string INIT_DATA = <path>` without quotes will not parse.
+        # `parameter INIT_DATA = <path>` without quotes will not parse. The
+        # parameter is deliberately untyped rather than `string`, because
+        # Quartus rejects a string-typed parameter as an aggregate value.
         layer = make_layer(core_count=2)
         with tempfile.TemporaryDirectory() as tmp:
             export = Path(tmp) / "input_layer.sv"
@@ -241,7 +243,7 @@ class TestGeneration(unittest.TestCase):
             source = export.read_text()
 
         self.assertIn(
-            f'parameter string INIT_DATA = "{(Path(tmp) / "w" / "layer_0" / "image.memh").as_posix()}"',
+            f'parameter INIT_DATA = "{(Path(tmp) / "w" / "layer_0" / "image.memh").as_posix()}"',
             source,
         )
 

@@ -7,8 +7,8 @@ from torch import nn
 from designs.layers.hidden_layer import HiddenLayer
 from designs.layers.input_layer import InputLayer
 from ptsv import SvInput, SvOutput, SvParameter
-from ptsv.classes.primitives.layer import LayerHookup
 from ptsv.classes.primitives import _Network, _NetworkInterface
+from ptsv.classes.primitives.layer import LayerHookup
 
 IN_NEURONS = 784
 OUTPUT_C = 10
@@ -96,9 +96,6 @@ class Network(_Network):
         if kwargs.get("core_counts") is not None:
             self.set_core_counts(kwargs["core_counts"])
 
-    # ------------------------------------------------------------------
-    # cores
-    # ------------------------------------------------------------------
     def set_core_counts(self, core_counts: int | list[int]) -> None:
         """Say how many computation cores each layer gets.
 

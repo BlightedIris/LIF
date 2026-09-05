@@ -15,21 +15,22 @@ module input_neuron_calc #(
     parameter int NEURON_COUNT,
     parameter int DATA_DEPTH,
     parameter int POTENTIAL_DEPTH,
-    parameter int THRESHOLD       = (1 << DATA_DEPTH) - 1,
-
-    localparam int IndexDepth = $clog2(NEURON_COUNT)
+    parameter int THRESHOLD       = (1 << DATA_DEPTH) - 1
 ) (
-    input logic                  clk,
-    input logic [IndexDepth-1:0] rd_index,
-    input logic [IndexDepth-1:0] wr_index,
-    input logic                  update,
-    input logic                  clear,
-    input logic [DATA_DEPTH-1:0] pixel,
+    input logic                            clk,
+    input logic [$clog2(NEURON_COUNT)-1:0] rd_index,
+    input logic [$clog2(NEURON_COUNT)-1:0] wr_index,
+    input logic                            update,
+    input logic                            clear,
+    input logic [          DATA_DEPTH-1:0] pixel,
 
     output logic sOUT
 );
 
-    (* ram_style = "block" *)
+    // `ramstyle`, not `ram_style`: that is the spelling Quartus recognises.
+    // With the wrong one it silently ignores the hint and tries to build the
+    // memory out of registers.
+    (* ramstyle = "M10K" *)
     logic [POTENTIAL_DEPTH-1:0] membrane      [NEURON_COUNT]  /*verilator public*/;
     logic [POTENTIAL_DEPTH-1:0] state_q;
 
