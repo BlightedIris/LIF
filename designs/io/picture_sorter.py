@@ -21,6 +21,10 @@ So core c sits at bits [packing_bits + c * data_depth +: data_depth], where
 packing_bits = address_width - core_count * data_depth.
 """
 
+# NOTE: I think the approach here is fundamentally flawed;
+# If the data of a pixel exceeds half of an address, then it becomes a lot easier to
+# have 1 memory bank per core to which the host can send image data to.
+
 from pathlib import Path
 
 
@@ -42,11 +46,12 @@ def validate(
 ) -> None:
     if core_count < 1:
         raise BadCoreCount(f"Need at least one core, got {core_count}")
-    if pixel_count % core_count:
-        raise BadCoreCount(
-            "Number of cores should divide neatly into the number of neurons!\n"
-            f"NEURONS: {pixel_count}\nCORES: {core_count}"
-        )
+    # TODO: This is not true (Or at least it shouldn't be, find a way of removing this)
+    # if pixel_count % core_count:
+    #     raise BadCoreCount(
+    #         "Number of cores should divide neatly into the number of neurons!\n"
+    #         f"NEURONS: {pixel_count}\nCORES: {core_count}"
+    #     )
     if core_count * data_depth > address_width:
         raise ImpossibleDataPacking(
             "The data per address is larger than what the address can take...:\n"
@@ -58,12 +63,7 @@ def validate(
 def sort_pixels(
     data, core_count: int, address_width: int, data_depth: int
 ) -> list[int]:
-    """Reorder sequential pixels into core-interleaved order.
-
-    The result is grouped by address: entry i * core_count + c is the pixel
-    that core c needs at address i, which is pixel c * neurons_per_core + i of
-    the original image.
-    """
+    """Reorder sequential pixels into core-interleaved order."""
     data = list(data)
     validate(len(data), core_count, address_width, data_depth)
 
@@ -83,6 +83,9 @@ def pack_data(
     validate(len(sorted_pixels), core_count, address_width, data_depth)
 
     pad = packing_bits(core_count, address_width, data_depth)
+    # TODO: the data needs to fit data_depth; if the two are not the same size
+    # something bad has already happened;
+    # REMOVE
     mask = (1 << data_depth) - 1
 
     words = []
@@ -114,7 +117,6 @@ def to_memh(words, address_width: int) -> str:
 
 
 def write_memh(words, address_width: int, export_path: Path) -> Path:
-    export_path = Path(export_path)
     export_path.parent.mkdir(parents=True, exist_ok=True)
     export_path.write_text(to_memh(words, address_width))
     return export_path

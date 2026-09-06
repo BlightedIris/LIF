@@ -151,6 +151,15 @@ class InputLayer(_Layer):
     def core_count(self) -> int:
         return self.interface.core_count
 
+    # HACK: I don't like this. This will constitute a massive loss in efficiency.
+    # The RAM blocks should be scalled to what we need and in this case we don't
+    # use anything that isn't a 1-1 match with the inputs.
+    # TODO: Find a better way of handling neurons; this padding business is silly
+    # The idea here is that the interweiving of pixel data takes this into account
+    # not the other way around. If we have 7 neurons over 3 cores, the best way of
+    # organising this is: 3, 3, 4. So the interweiving has to take that into account
+    # the last pixel has to be only present in the last bram block as opposed to
+    # be done as 4, 4, 4.
     @property
     def padded_neuron_count(self) -> int:
         """Neurons actually built, i.e. pixels rounded up to whole cores."""
@@ -264,30 +273,21 @@ class InputLayer(_Layer):
         ceiling = (1 << self.interface.data_depth) - 1
         return [max(0, min(int(value), ceiling)) for value in values]
 
+    # TODO: This is completely unnecessary - remove and add layer0
+    # handling on the network
     def create_weight_file(self, export_path: Path) -> Any:
-        """The input layer has no trained weights; its memory holds the image.
-
-        The host loads the real image at runtime over image_loader, so this
-        only gives the pixel buffer a defined power-on state (a blank image).
-        """
         words = pack_image(
             [0] * self.padded_neuron_count,
             self.interface.core_count,
             self.interface.address_width,
             self.interface.data_depth,
         )
-        export_path = Path(export_path)
         export_path.parent.mkdir(parents=True, exist_ok=True)
         export_path.write_text(to_memh(words, self.interface.address_width))
         return export_path
 
+    # TODO: Same as above
     def split_weights(self, export_dir: Path, layer_index: int = 0) -> list[Path]:
-        """One blank image for the whole layer, not one file per core.
-
-        Every core reads the same pixel buffer here - that is the point of the
-        interleaved packing - so there is nothing to split. Kept so the network
-        can treat all its layers the same way.
-        """
         export_dir = Path(export_dir) / f"layer_{layer_index}"
         export_dir.mkdir(parents=True, exist_ok=True)
         return [self.create_weight_file(export_dir / "image.memh")]
@@ -295,27 +295,13 @@ class InputLayer(_Layer):
     # ------------------------------------------------------------------
     # generation
     # ------------------------------------------------------------------
+    # TODO: Does this need to be a function?
     def module_name(self, layer_index: int = 0) -> str:
-        """What the generated module is called.
-
-        Every input layer generates the same module name, because a network
-        only ever has one of them, and the file it is written to is named to
-        match - both verilator's library search and Quartus find modules by
-        file name.
-        """
+        """What the generated module is called."""
         return MODULE
 
     def instantiate_layer(self, *args, **kwargs) -> LayerHookup:
-        """Tell the network how to wire this layer in.
-
-        Beyond the usual spike chain, the input layer needs the image refresh
-        path brought all the way out to the network's boundary: that is how the
-        host reprograms the image being evaluated.
-
-        The padding neurons are sliced off here rather than inside a wrapper
-        module, so the network sees exactly one output per real pixel and the
-        design stays one module per layer.
-        """
+        """Tell the network how to wire this layer in."""
         index = kwargs["index"]
         interface = self.interface
         width = interface.address_width
@@ -421,21 +407,7 @@ class InputLayer(_Layer):
         weights: Path = Path(),
         **kwargs,
     ) -> Any:
-        """Emit the whole input layer module.
-
-        The pixel buffer holds one word per index, with every core's pixel for
-        that index packed side by side (see designs/io/picture_sorter.py), so a
-        single read keeps all CORE_COUNT cores fed and the layer advances one
-        neuron per core per cycle.
-
-        Sequencing is a two stage pipeline, because both the pixel buffer and
-        the cores' membrane memories read on a clock edge:
-          stage 0  present index idx    -> pixel word and membrane are fetched
-          stage 1  present index idx_d  -> accumulate, spike, write state back
-
-        After reset the layer walks every index once with `clear` asserted to
-        zero the membrane memories, then parks in idle with `done` high.
-        """
+        """Emit the whole input layer module."""
         interface = self.interface
         padded = self.padded_neuron_count
 

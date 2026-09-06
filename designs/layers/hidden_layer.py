@@ -504,7 +504,6 @@ module layer_{layer_index} #(
       if (start) begin
         spikes  <= {spike_source};
         running <= 1'b1;
-        core_rst <= 1'b0;
       end
     end else begin
       if (!core_rst && &core_ready) begin

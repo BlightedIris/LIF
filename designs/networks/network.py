@@ -437,9 +437,6 @@ module {network_name} (
   assign sOUTs = {hookups[-1].spikes};
 
   // ------------------------------ sequencer ------------------------------
-  // StLaunch exists so the layer's `done` has a cycle to fall after it takes
-  // its start pulse; without it the sequencer would see the layer still idle
-  // and run straight past it.
   localparam logic [1:0] StIdle = 2'd0;
   localparam logic [1:0] StLaunch = 2'd1;
   localparam logic [1:0] StRun = 2'd2;
@@ -447,10 +444,6 @@ module {network_name} (
   logic [1:0] state;
   logic [$clog2(LayerCount+1)-1:0] stage;
 
-  // The layers walk their state memories once after reset before they park in
-  // idle, so being between timesteps is not the same as being ready. Waiting
-  // on the layers too stops a start pulse landing on a layer that is still
-  // clearing, which would otherwise be skipped rather than run.
   logic layers_idle;
   assign layers_idle = &layer_done;
   assign done = (state == StIdle) && layers_idle;
@@ -502,16 +495,6 @@ def build_network(
     core_counts: int | list[int] | None = None,
     config: Path | str | None = None,
 ) -> Network:
-    """The one way to build a Network, so every consumer agrees on its shape.
-
-    The training loop, the synthesize step and the host program all have to
-    construct the same network or the weights, the bitstream and the image
-    packing quietly stop matching. Routing all three through here means a
-    config file is enough to keep them together.
-
-    `core_counts` still wins over the file when it was given explicitly, since
-    it usually comes from a flag or a pipeline setting the caller meant.
-    """
     if config is None:
         return Network(core_counts=core_counts)
     return Network.from_config(config, core_counts=core_counts)
