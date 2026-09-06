@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from torch import nn
 
 # Layer Design
 from ptsv.classes.primitives.layer import LayerHookup, _Layer, _LayerInterface
 from ptsv.classes.primitives.masked_linear import MaskedLinear
+from torch import nn
 
 from ..neurons.neuron.neuron import Neuron
 
@@ -45,13 +45,7 @@ class TooManySources(Exception):
 
 @dataclass
 class NeuronRecord:
-    """One neuron's configuration exactly as the hardware will read it.
-
-    This is the single source of truth behind the three things that have to
-    agree: the whole-layer weight file, the per-core weight files, and the
-    integer reference model. Every field is already clamped into the width the
-    packing gives it, so what is in here is what the RTL sees.
-    """
+    """One neuron's configuration exactly as the hardware will read it."""
 
     potential: int
     synapse_count: int
@@ -63,9 +57,9 @@ class NeuronRecord:
     synapses: list[tuple[int, int]] = field(default_factory=list)
 
     @property
-    def word_count(self) -> int:
-        # 3 header words, then two synapses per word. A neuron with no
-        # synapses still gets one (empty) weight word, because decay_proto
+    def memory_address_count(self) -> int:
+        # 3 header memory_addresss, then two synapses per memory_address. A neuron with no
+        # synapses still gets one (empty) weight memory_address, because decay_proto
         # consumes exactly one when connection_count is zero.
         return 3 + max(1, ceil(len(self.synapses) / 2))
 
@@ -212,67 +206,35 @@ class HiddenLayer(_Layer):
 
     @staticmethod
     def clamp(value, width: int) -> int:
-        """Fit a trained value into an unsigned field.
-
-        For the quantities where a negative value means nothing: a threshold, a
-        gate level, a shift amount. Saturating rather than wrapping, so a
-        nonsense input stays nonsense in the same direction.
-        """
+        """Fit a trained value into an unsigned field."""
         return max(0, min(int(value), (1 << width) - 1))
 
     @staticmethod
     def clamp_signed(value, width: int) -> int:
-        """Fit a trained value into a two's complement field.
-
-        The field keeps its width - a weight is still 8 bits, an index still
-        10 - so the packing is unchanged. What changes is that the top bit now
-        carries the sign, which costs one bit of magnitude: an 8 bit weight
-        holds -128 to 127 rather than 0 to 255.
-
-        _words masks the result to the field width, and masking a negative int
-        in python is exactly two's complement, so nothing else has to know.
-        """
+        """Fit a trained value into a two's complement field of width-1 length."""
         limit = 1 << (width - 1)
         return max(-limit, min(int(value), limit - 1))
 
-    def _records(self) -> list[NeuronRecord]:
-        """Decode this layer's trained parameters into hardware records."""
+    def _neuron_data(self) -> list[NeuronRecord]:
+        """Decode this layer's trained parameters into hardware neuron_params."""
+        # TODO: I think this is an interesting place to assert this but I think
+        # it is necessary to identify a better way of verifying memory programatically
+        # We need to come up with a way of doing something like a param by param
+        # test between the network and the architecture
         limit = 1 << self.B_INDEX
         if self.spike_count > limit:
             raise TooManySources(
                 f"{self.spike_count} source neurons need more than "
                 f"{self.B_INDEX} index bits (max {limit}). Widen B_INDEX and "
-                "the weight word packing in decay_proto.sv together."
+                "the weight memory_address packing in decay_proto.sv together."
             )
 
-        # The connection mask is what makes the layer sparse; forward() applies
-        # it every call, so the weight file has to as well or the hardware ends
-        # up fully connected with weights the software never uses.
         mask = self.linear.mask.detach().cpu()
         weights = self.linear.weights.detach().cpu() * mask
         biases = self.linear.biases.detach().cpu()
         inhib = self.inhib.detach().cpu()
 
-        # A diverged model would otherwise fail deep inside the packing with
-        # "cannot convert float NaN to integer", which says nothing about
-        # where the problem actually is.
-        for name, tensor in (
-            ("weights", weights),
-            ("biases", biases),
-            ("inhib", inhib),
-            ("gate", self.neuron.gate),
-            ("threshold", self.neuron.threshold),
-            ("decay", self.neuron.decay),
-            ("refractory_power", self.neuron.refractory_power),
-        ):
-            if not torch.isfinite(tensor).all():
-                raise ValueError(
-                    f"{self.interface.name}: {name} contains NaN or infinity, so "
-                    "there is nothing sensible to write to the hardware. The "
-                    "model diverged during training."
-                )
-
-        records = []
+        neuron_params = []
         for neuron_idx in range(self.interface.neuron_count):
             row = weights[neuron_idx]
             synapses = [
@@ -293,7 +255,11 @@ class HiddenLayer(_Layer):
                     for source in inhib_row.nonzero(as_tuple=True)[0].tolist()
                 ]
 
-            records.append(
+            neuron_params.append(
+                # TODO: (CONTINUATION) - I think it might be here; We make an explicit
+                # declaration of what the memory layout limitations are
+                # if we have to clamp the values at any point, we should probably flag that
+                # as part of our workflows/logs
                 NeuronRecord(
                     potential=0,
                     synapse_count=self.clamp(len(synapses), self.B_SYNAPSE_COUNT),
@@ -310,79 +276,75 @@ class HiddenLayer(_Layer):
                     synapses=synapses,
                 )
             )
-        return records
+        return neuron_params
 
-    def _words(self, record: NeuronRecord) -> list[int]:
-        """Render one record as the bram words the hardware streams."""
+    def _memory_addresses(self, neuron_param: NeuronRecord) -> list[int]:
+        """Render one neuron_param as the bram memory_addresss the hardware streams."""
 
         def entry(value: int, width: int) -> int:
             return int(value) & ((1 << width) - 1)
 
-        words = [
-            (entry(record.potential, self.B_POTENTIAL) << 12)
-            | entry(record.synapse_count, self.B_SYNAPSE_COUNT),
-            (entry(record.gate, self.B_GATE) << 18)
-            | entry(record.threshold, self.B_THRESHOLD),
-            (entry(record.bias, self.B_BIAS) << 24)
-            | (entry(record.decay, self.B_DECAY) << 12)
-            | entry(record.refractory_period, self.B_REFRACTORY_PERIOD),
+        memory_addresss = [
+            (entry(neuron_param.potential, self.B_POTENTIAL) << 12)
+            | entry(neuron_param.synapse_count, self.B_SYNAPSE_COUNT),
+            (entry(neuron_param.gate, self.B_GATE) << 18)
+            | entry(neuron_param.threshold, self.B_THRESHOLD),
+            (entry(neuron_param.bias, self.B_BIAS) << 24)
+            | (entry(neuron_param.decay, self.B_DECAY) << 12)
+            | entry(neuron_param.refractory_period, self.B_REFRACTORY_PERIOD),
         ]
 
         # Pack two (weight, source index) pairs into each address. An empty
         # second slot is a weight of zero, which contributes nothing whatever
         # the paired index does.
-        pairs = record.synapses or [(0, 0)]
+        pairs = neuron_param.synapses or [(0, 0)]
         for i in range(0, len(pairs), 2):
             index_1, weight_1 = pairs[i]
             index_2, weight_2 = pairs[i + 1] if i + 1 < len(pairs) else (0, 0)
-            words.append(
+            memory_addresss.append(
                 (entry(weight_1, self.B_WEIGHT) << 28)
                 | (entry(index_1, self.B_INDEX) << 18)
                 | (entry(weight_2, self.B_WEIGHT) << 10)
                 | entry(index_2, self.B_INDEX)
             )
-        return words
+        return memory_addresss
 
-    def _to_memh(self, words: list[int]) -> str:
+    def _to_memh(self, memory_addresss: list[int]) -> str:
+        # one hex = 4 bits so entry in hex is B_ENTRY/4 hex wide
         digits = ceil(self.B_ENTRY / 4)
-        return "".join(format(word, f"0{digits}x") + "\n" for word in words)
+        return "".join(format(memory_address, f"0{digits}x") + "\n" for memory_address in memory_addresss)
 
+    # TODO: This function is unecessary, general case of 1 core (default)
+    # should automatically infer this from the existing logic
+    # REMOVE!
     def create_weight_file(self, export_path: Path) -> Any:
-        """Write every neuron's record to one file, in neuron order."""
-        words = [word for record in self._records() for word in self._words(record)]
-        export_path = Path(export_path)
+        """Write every neuron's neuron_param to one file, in neuron order."""
+        memory_addresss = [memory_address for neuron_param in self._neuron_data() for memory_address in self._memory_addresses(neuron_param)]
         export_path.parent.mkdir(parents=True, exist_ok=True)
-        export_path.write_text(self._to_memh(words))
+        export_path.write_text(self._to_memh(memory_addresss))
         return export_path
 
     def split_weights(self, export_dir: Path, layer_index: int = 0) -> list[Path]:
-        """Cut the layer's weights into one file per core.
-
-        The layer owns this because it is the layer that decides which neuron
-        belongs to which core, and a core's bram only ever holds the records
-        for its own neurons - it has no use for, and no room for, the rest.
-        Written as `<export_dir>/layer_<n>/core_<c>.hex`, one per core, in the
-        same neuron order the spike outputs are concatenated in.
-        """
+        """Cut the layer's weights into one file per core."""
         export_dir = Path(export_dir) / f"layer_{layer_index}"
         export_dir.mkdir(parents=True, exist_ok=True)
 
-        records = self._records()
+        neuron_params = self._neuron_data()
         paths = []
         for core, (start, stop) in enumerate(self.core_ranges):
-            words = [
-                word for record in records[start:stop] for word in self._words(record)
+            memory_addresss = [
+                memory_address for neuron_param in neuron_params[start:stop] for memory_address in self._memory_addresses(neuron_param)
             ]
             path = export_dir / f"core_{core}.hex"
-            path.write_text(self._to_memh(words))
+            path.write_text(self._to_memh(memory_addresss))
             paths.append(path)
         return paths
 
     def core_address_counts(self) -> list[int]:
         """Words in each core's weight file, i.e. its bram's ADDR_COUNT."""
-        records = self._records()
+        neuron_params = self._neuron_data()
         return [
-            sum(record.word_count for record in records[start:stop])
+            sum(neuron_param.memory_address_count for neuron_param in neuron_params[start:stop])
             for start, stop in self.core_ranges
         ]
 
@@ -392,51 +354,43 @@ class HiddenLayer(_Layer):
     def reference_step(
         self, spikes: list[int], potentials: list[int] | None = None
     ) -> tuple[list[int], list[int]]:
-        """Integer twin of one hardware timestep for this layer.
-
-        Mirrors decay_calc.sv exactly - same shifts, same reset-by-subtraction,
-        same ordering - so it can be used as the golden model the generated RTL
-        is checked against. `spikes` is the vector the cores are fed (the
-        previous layer's spikes, with this layer's own above them when
-        inhibition is on) and `potentials` is the state carried between steps.
-        """
-        records = self._records()
+        """Integer twin of one hardware timestep for this layer."""
+        neuron_params = self._neuron_data()
         if potentials is None:
-            potentials = [record.potential for record in records]
+            potentials = [neuron_param.potential for neuron_param in neuron_params]
 
         mask = (1 << self.B_POTENTIAL) - 1
         out_spikes = []
         new_potentials = []
 
-        for record, seed in zip(records, potentials):
-            if seed > record.threshold:
+        # TODO: This should be generalised/inferred from what happens in the forward function.
+        # To repeat this here is just a nice way of making things get out of sync
+        for neuron_param, current_potential in zip(neuron_params, potentials):
+            if current_potential > neuron_param.threshold:
                 # The spike was visible last step; carry the surplus forward.
-                new = seed - record.threshold
+                new = current_potential - neuron_param.threshold
             else:
-                if seed < record.gate:
+                if current_potential < neuron_param.gate:
                     base = (
-                        seed
-                        + ((record.gate - seed) >> record.refractory_period)
-                        + record.bias
+                        current_potential
+                        + ((neuron_param.gate - current_potential) >> neuron_param.refractory_period)
+                        + neuron_param.bias
                     )
                 else:
-                    base = seed - ((seed - record.gate) >> record.decay) + record.bias
+                    base = current_potential - ((current_potential - neuron_param.gate) >> neuron_param.decay) + neuron_param.bias
 
                 weight_sum = sum(
                     weight
-                    for source, weight in record.synapses
+                    for source, weight in neuron_param.synapses
                     if source < len(spikes) and spikes[source]
                 )
                 new = base + weight_sum
 
-                # Weights and bias are signed, so the sum can go under. The
-                # membrane floors at rest rather than going negative, which is
-                # what decay_calc.sv does and what keeps the stored potential
-                # a plain unsigned value.
+                # No such thing as a negative potential in hardware land
                 new = max(0, new)
 
             new &= mask
-            out_spikes.append(int(new >= record.threshold))
+            out_spikes.append(int(new >= neuron_param.threshold))
             new_potentials.append(new)
 
         return out_spikes, new_potentials
@@ -444,13 +398,10 @@ class HiddenLayer(_Layer):
     # ------------------------------------------------------------------
     # generation
     # ------------------------------------------------------------------
+    # TODO: Does this reeeaally need to be a function? I mean, can the network not say
+    # what the layer should be called?
     def module_name(self, layer_index: int = 0) -> str:
-        """What the generated module is called.
-
-        One module per layer, because two hidden layers rarely have the same
-        width or the same weights. The file is named to match, since both
-        verilator's library search and Quartus find modules by file name.
-        """
+        """What the generated module is called."""
         return f"layer_{layer_index}"
 
     def generate_cores(self, weights_dir: Path, layer_index: int) -> str:
@@ -504,23 +455,16 @@ class HiddenLayer(_Layer):
         weights: Path = Path(),
         **kwargs,
     ) -> Any:
-        """Emit `layer_<n>.sv`: the cores plus the handshake around them.
-
-        neuron_calc has no start port - it runs from reset and raises `ready`
-        when every one of its neurons has been written back - so a timestep is
-        driven by pulsing the cores' reset. The spike vector is latched before
-        the cores come out of reset, because they read it combinationally all
-        the way through the pass and must not see it move underneath them.
-        """
+        """Emit `layer_<n>.sv`: the cores plus the handshake around them."""
+        # HACK: Maybe templates would be good afterall? I hate this crap
+        # of having this whole thing in a python string...
+        # TODO: Implement a template for this.
         interface = self.interface
         spike_source = "{sOUTs, sINs}" if interface.inhibition else "sINs"
         split = "/".join(str(n) for n in self.neurons_per_core)
 
-        string = f"""// Generated by designs/layers/hidden_layer.py - do not edit by hand.
-//
+        string = f"""
 // {interface.neuron_count} neurons over {self.core_count} core(s): {split}.
-// Core c owns a contiguous slice of sOUTs, matching the neuron order its
-// weight file was cut in (designs/layers/hidden_layer.py: split_weights).
 module layer_{layer_index} #(
     parameter int WriteFifoDepth = 4
 ) (
@@ -560,12 +504,9 @@ module layer_{layer_index} #(
       if (start) begin
         spikes  <= {spike_source};
         running <= 1'b1;
+        core_rst <= 1'b0;
       end
     end else begin
-      // core_rst falls one cycle after start, which is also the cycle the
-      // latched spike vector becomes visible. Waiting for it to fall before
-      // trusting core_ready keeps the pass from ending before it began.
-      core_rst <= 1'b0;
       if (!core_rst && &core_ready) begin
         running <= 1'b0;
         sOUTs   <= core_spikes;
@@ -575,7 +516,6 @@ module layer_{layer_index} #(
 {self.generate_cores(weights, layer_index)}
 endmodule
 """
-        export_path = Path(export_path)
         export_path.parent.mkdir(parents=True, exist_ok=True)
         export_path.write_text(string)
         return export_path

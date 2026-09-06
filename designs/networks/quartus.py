@@ -20,13 +20,7 @@ TOP = "fpga_top"
 
 @dataclass
 class Board:
-    """The parts of a board that the project file has to know about.
-
-    Pin names are deliberately optional. Two boards can carry the same device
-    and put the clock on different balls, so rather than guess, an unset pin is
-    written into the .qsf as a commented placeholder for you to fill in from
-    your board's own pin-out - see docs/quartus.md.
-    """
+    """your board's own pin-out - see docs/quartus.md."""
 
     name: str
     device: str
@@ -44,10 +38,6 @@ class Board:
         return 1000.0 / self.clock_mhz
 
 
-# The device on the board this was written for. The trailing ES marks an
-# engineering sample; if Quartus does not offer that exact part, drop the ES
-# and use the production part instead - they are pin and fabric compatible for
-# our purposes.
 CYCLONE_V_SX = Board(
     name="Cyclone V SX SoC",
     device="5CSXFC6D6F31C8ES",
@@ -66,18 +56,7 @@ class QuartusProject:
 
 
 def generate_top(generated, board: Board, status_width: int) -> str:
-    """The module that turns the network into something with pins.
-
-    Three things happen here and nowhere else: the JTAG primitive is brought
-    in, the reset button is synchronised into the design's clock domain, and
-    the network's outputs are gathered into the status word the host reads
-    back.
-
-    sld_virtual_jtag is connected by name and only the ports we use are listed,
-    so the rest can stay unconnected. It is an Altera primitive, so this module
-    is the one part of the design a simulator cannot elaborate - which is
-    exactly why nothing else lives in it.
-    """
+    """The module that turns the network into something with pins.    """
     leds = "".join(
         f"  assign led[{index}] = spikes[{index}];\n"
         for index in range(len(board.led_pins))
@@ -313,11 +292,7 @@ def generate_project(
 
 
 def _hand_written_sources(generated) -> list[Path]:
-    """Every .sv the generated design leans on, resolved to real files.
-
-    include_dirs is a search path, which Quartus has no equivalent for, so it
-    is flattened into a file list here.
-    """
+    """Every .sv the generated design leans on, resolved to real files."""
     seen: dict[str, Path] = {}
     for directory in generated.include_dirs:
         directory = Path(directory)

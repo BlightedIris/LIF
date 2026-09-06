@@ -4,10 +4,10 @@ from pathlib import Path
 from typing import Any
 
 import torch
-
-from designs.io.picture_sorter import pack_image, to_memh, validate
 from ptsv.classes.primitives.layer import LayerHookup, _Layer, _LayerInterface
 from ptsv.classes.utils.interface import SvInput, SvOutput, SvParameters
+
+from designs.io.picture_sorter import pack_image, to_memh, validate
 
 # The module this layer generates. There is no hand written input_layer.sv any
 # more: the whole thing is emitted from create_layer_file, because the cores
@@ -87,12 +87,6 @@ class InputLayer(_Layer):
                 sparsity=SPARSITY,
                 in_features=neuron_count,
                 neuron_count=neuron_count,
-                # An input neuron has no weights, no leak, no gate and no
-                # recurrent inhibition: it adds its own pixel to its own
-                # membrane and fires. A MaskedLinear here would be a 784x784
-                # matrix that never multiplies anything, and a Neuron would be
-                # four more parameter vectors that nothing reads - all of them
-                # trained by the optimiser and rounded on export, to no effect.
                 linear=None,
                 neuron=None,
                 io=IO,

@@ -28,7 +28,7 @@ steps:
   - task: train
     config:
       epochs: 3
-      timesteps: 8
+      timesteps: 15
       cores: 2
       loss: rate
       encoding: rate

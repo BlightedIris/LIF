@@ -16,8 +16,8 @@ logger: Logger = Logger.getLogger(__name__)
 SCOPE = "project"
 
 DEFAULTS = {
-    "epochs": 1,
-    "timesteps": 8,
+    "epochs": 5,
+    "timesteps": 15,
     "batch-size": 64,
     "learning-rate": 1e-3,
     "cores": 1,
