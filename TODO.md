@@ -71,3 +71,10 @@ Make what exists easier to read. Candidates noticed while working, not a plan:
 - `AddrCountDepht` in `neuron_calc.sv` is a typo, left alone because it touches
   call sites.
 - `training/demo.yaml` is unused and predates the config work.
+- `designs/networks/quartus` is a combination of things that should probably live somewhere else. Something like a "quartz" folder containing all of the things related to creating and managing quartus projects. In addition to that we should create a folder inside designs called "top" that holds all of our top designs. This shouldn't be mixed in with the rest of the file. All other board/hardware stuff should live in a folder called "boards". To be able to customise board access/control with OOP would be useful.
+
+## 6. Add tests
+
+There are currently no tests for the hardware of:
+- hidden layer
+
