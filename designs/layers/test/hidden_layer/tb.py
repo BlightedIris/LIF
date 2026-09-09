@@ -193,7 +193,7 @@ class TestCreateWeightFile(unittest.TestCase):
         # off weight must not reach the hardware either.
         with torch.no_grad():
             self.layer.linear.mask[0, 4] = 0.0
-        records = self.layer._records()
+        records = self.layer._neuron_data()
         self.assertEqual([index for index, _ in records[0].synapses], [1, 5])
         self.assertEqual(records[0].synapse_count, 2)
 
@@ -204,7 +204,7 @@ class TestCreateWeightFile(unittest.TestCase):
             self.layer.linear.weights[0, 1] = -1
             self.layer.linear.weights[0, 4] = 9999
             self.layer.linear.weights[0, 5] = -9999
-        records = self.layer._records()
+        records = self.layer._neuron_data()
         weights = dict(records[0].synapses)
         self.assertEqual(weights[1], -1)
         self.assertEqual(weights[4], 127)
@@ -217,8 +217,8 @@ class TestCreateWeightFile(unittest.TestCase):
             self.layer.linear.weights.zero_()
             self.layer.linear.weights[0, 0] = -1
             self.layer.linear.weights[0, 1] = -128
-        record = self.layer._records()[0]
-        word = self.layer._words(record)[3]
+        record = self.layer._neuron_data()[0]
+        word = self.layer._memory_addresses(record)[3]
 
         self.assertEqual((word >> 28) & 0xFF, 0xFF)  # -1
         self.assertEqual((word >> 18) & 0x3FF, 0)  # index 0
@@ -228,10 +228,10 @@ class TestCreateWeightFile(unittest.TestCase):
     def test_a_negative_bias_is_signed_too(self):
         with torch.no_grad():
             self.layer.linear.biases[0] = -5
-        record = self.layer._records()[0]
+        record = self.layer._neuron_data()[0]
         self.assertEqual(record.bias, -5)
         # Packed into the low 12 bits of word 2 as two's complement.
-        self.assertEqual((self.layer._words(record)[2] >> 24) & 0xFFF, 0xFFB)
+        self.assertEqual((self.layer._memory_addresses(record)[2] >> 24) & 0xFFF, 0xFFB)
 
     def test_inhibition_can_now_actually_inhibit(self):
         # This is the point of the change: a negative weight pulls the
@@ -270,10 +270,10 @@ class TestCreateWeightFile(unittest.TestCase):
         # gets eaten.
         with torch.no_grad():
             self.layer.linear.weights.zero_()
-        records = self.layer._records()
+        records = self.layer._neuron_data()
         self.assertEqual(records[0].synapse_count, 0)
         self.assertEqual(records[0].word_count, 4)
-        self.assertEqual(len(self.layer._words(records[0])), 4)
+        self.assertEqual(len(self.layer._memory_addresses(records[0])), 4)
 
     def test_inhibition_synapses_sit_above_the_previous_layer(self):
         layer = make_layer(neuron_count=2, inhibition=True)
@@ -285,7 +285,7 @@ class TestCreateWeightFile(unittest.TestCase):
             layer.inhib[0, 1] = 9
 
         self.assertEqual(layer.spike_count, IN_FEATURES + 2)
-        records = layer._records()
+        records = layer._neuron_data()
         # index 3 is the previous layer's neuron 3; IN_FEATURES + 1 is this
         # layer's own neuron 1 feeding back.
         self.assertEqual(records[0].synapses, [(3, 5), (IN_FEATURES + 1, 9)])
@@ -293,7 +293,7 @@ class TestCreateWeightFile(unittest.TestCase):
     def test_rejects_more_sources_than_an_index_can_address(self):
         layer = make_layer(neuron_count=2, in_features=2000)
         with self.assertRaises(TooManySources):
-            layer._records()
+            layer._neuron_data()
 
 
 class TestSplitWeights(unittest.TestCase):
@@ -342,12 +342,12 @@ class TestSplitWeights(unittest.TestCase):
     def test_a_core_holds_only_its_own_neurons(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self.layer.split_weights(Path(tmp))
-            records = self.layer._records()
+            records = self.layer._neuron_data()
             for (start, stop), path in zip(self.layer.core_ranges, paths):
                 expected = [
                     word
                     for record in records[start:stop]
-                    for word in self.layer._words(record)
+                    for word in self.layer._memory_addresses(record)
                 ]
                 actual = [
                     int(line, 16) for line in path.read_text().splitlines()
