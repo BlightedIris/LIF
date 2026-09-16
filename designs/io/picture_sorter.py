@@ -46,12 +46,18 @@ def validate(
 ) -> None:
     if core_count < 1:
         raise BadCoreCount(f"Need at least one core, got {core_count}")
-    # TODO: This is not true (Or at least it shouldn't be, find a way of removing this)
-    # if pixel_count % core_count:
-    #     raise BadCoreCount(
-    #         "Number of cores should divide neatly into the number of neurons!\n"
-    #         f"NEURONS: {pixel_count}\nCORES: {core_count}"
-    #     )
+    # TODO: Restored to get the pipeline green again - commenting this out left
+    # test_cores_must_divide_pixels failing, because sort_pixels still floors
+    # len(data) // core_count and silently drops the remainder pixels.
+    # The original note stands: this should not have to be true. Removing it for
+    # good means teaching sort_pixels/pack_data to handle an uneven split (give
+    # the remainder to the first cores, as hidden_layer already does) and
+    # dropping the test alongside it.
+    if pixel_count % core_count:
+        raise BadCoreCount(
+            "Number of cores should divide neatly into the number of neurons!\n"
+            f"NEURONS: {pixel_count}\nCORES: {core_count}"
+        )
     if core_count * data_depth > address_width:
         raise ImpossibleDataPacking(
             "The data per address is larger than what the address can take...:\n"

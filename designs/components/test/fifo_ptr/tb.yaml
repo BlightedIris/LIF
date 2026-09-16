@@ -1,0 +1,6 @@
+# Test configuration for fifo_ptr.
+# parameters are passed to verilator as -G<NAME>=<value> when building the
+# module, and to the test executable as +<NAME>=<value> when running it.
+# All paths are relative to the repo root (where python -m CI is run from).
+parameters:
+  DEPTH: 4

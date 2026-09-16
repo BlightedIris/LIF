@@ -56,10 +56,17 @@ class NeuronRecord:
     refractory_period: int
     synapses: list[tuple[int, int]] = field(default_factory=list)
 
+    # TODO: Naming reverted to the old scheme (memory_address_count -> word_count) to get the
+    # pipeline green again. The rename to the memory-oriented names was applied as a
+    # blunt find/replace and mangled identifiers on the way through (words became
+    # memory_addresss), and it missed word_count in the benches, which broke deploy.
+    # Redo it properly when picking this back up: hidden_layer.py,
+    # designs/layers/test/hidden_layer/tb.py, designs/networks/test/network/tb.py
+    # and docs/{handover,network}.md all have to move together.
     @property
-    def memory_address_count(self) -> int:
-        # 3 header memory_addresss, then two synapses per memory_address. A neuron with no
-        # synapses still gets one (empty) weight memory_address, because decay_proto
+    def word_count(self) -> int:
+        # 3 header words, then two synapses per word. A neuron with no
+        # synapses still gets one (empty) weight word, because decay_proto
         # consumes exactly one when connection_count is zero.
         return 3 + max(1, ceil(len(self.synapses) / 2))
 
@@ -215,8 +222,15 @@ class HiddenLayer(_Layer):
         limit = 1 << (width - 1)
         return max(-limit, min(int(value), limit - 1))
 
-    def _neuron_data(self) -> list[NeuronRecord]:
-        """Decode this layer's trained parameters into hardware neuron_params."""
+    # TODO: Naming reverted to the old scheme (_neuron_data -> _records) to get the
+    # pipeline green again. The rename to the memory-oriented names was applied as a
+    # blunt find/replace and mangled identifiers on the way through (words became
+    # memory_addresss), and it missed word_count in the benches, which broke deploy.
+    # Redo it properly when picking this back up: hidden_layer.py,
+    # designs/layers/test/hidden_layer/tb.py, designs/networks/test/network/tb.py
+    # and docs/{handover,network}.md all have to move together.
+    def _records(self) -> list[NeuronRecord]:
+        """Decode this layer's trained parameters into hardware records."""
         # TODO: I think this is an interesting place to assert this but I think
         # it is necessary to identify a better way of verifying memory programatically
         # We need to come up with a way of doing something like a param by param
@@ -226,7 +240,7 @@ class HiddenLayer(_Layer):
             raise TooManySources(
                 f"{self.spike_count} source neurons need more than "
                 f"{self.B_INDEX} index bits (max {limit}). Widen B_INDEX and "
-                "the weight memory_address packing in decay_proto.sv together."
+                "the weight word packing in decay_proto.sv together."
             )
 
         mask = self.linear.mask.detach().cpu()
@@ -234,7 +248,7 @@ class HiddenLayer(_Layer):
         biases = self.linear.biases.detach().cpu()
         inhib = self.inhib.detach().cpu()
 
-        neuron_params = []
+        records = []
         for neuron_idx in range(self.interface.neuron_count):
             row = weights[neuron_idx]
             synapses = [
@@ -255,7 +269,7 @@ class HiddenLayer(_Layer):
                     for source in inhib_row.nonzero(as_tuple=True)[0].tolist()
                 ]
 
-            neuron_params.append(
+            records.append(
                 # TODO: (CONTINUATION) - I think it might be here; We make an explicit
                 # declaration of what the memory layout limitations are
                 # if we have to clamp the values at any point, we should probably flag that
@@ -276,52 +290,59 @@ class HiddenLayer(_Layer):
                     synapses=synapses,
                 )
             )
-        return neuron_params
+        return records
 
-    def _memory_addresses(self, neuron_param: NeuronRecord) -> list[int]:
-        """Render one neuron_param as the bram memory_addresss the hardware streams."""
+    # TODO: Naming reverted to the old scheme (_memory_addresses -> _words) to get the
+    # pipeline green again. The rename to the memory-oriented names was applied as a
+    # blunt find/replace and mangled identifiers on the way through (words became
+    # memory_addresss), and it missed word_count in the benches, which broke deploy.
+    # Redo it properly when picking this back up: hidden_layer.py,
+    # designs/layers/test/hidden_layer/tb.py, designs/networks/test/network/tb.py
+    # and docs/{handover,network}.md all have to move together.
+    def _words(self, record: NeuronRecord) -> list[int]:
+        """Render one record as the bram words the hardware streams."""
 
         def entry(value: int, width: int) -> int:
             return int(value) & ((1 << width) - 1)
 
-        memory_addresss = [
-            (entry(neuron_param.potential, self.B_POTENTIAL) << 12)
-            | entry(neuron_param.synapse_count, self.B_SYNAPSE_COUNT),
-            (entry(neuron_param.gate, self.B_GATE) << 18)
-            | entry(neuron_param.threshold, self.B_THRESHOLD),
-            (entry(neuron_param.bias, self.B_BIAS) << 24)
-            | (entry(neuron_param.decay, self.B_DECAY) << 12)
-            | entry(neuron_param.refractory_period, self.B_REFRACTORY_PERIOD),
+        words = [
+            (entry(record.potential, self.B_POTENTIAL) << 12)
+            | entry(record.synapse_count, self.B_SYNAPSE_COUNT),
+            (entry(record.gate, self.B_GATE) << 18)
+            | entry(record.threshold, self.B_THRESHOLD),
+            (entry(record.bias, self.B_BIAS) << 24)
+            | (entry(record.decay, self.B_DECAY) << 12)
+            | entry(record.refractory_period, self.B_REFRACTORY_PERIOD),
         ]
 
         # Pack two (weight, source index) pairs into each address. An empty
         # second slot is a weight of zero, which contributes nothing whatever
         # the paired index does.
-        pairs = neuron_param.synapses or [(0, 0)]
+        pairs = record.synapses or [(0, 0)]
         for i in range(0, len(pairs), 2):
             index_1, weight_1 = pairs[i]
             index_2, weight_2 = pairs[i + 1] if i + 1 < len(pairs) else (0, 0)
-            memory_addresss.append(
+            words.append(
                 (entry(weight_1, self.B_WEIGHT) << 28)
                 | (entry(index_1, self.B_INDEX) << 18)
                 | (entry(weight_2, self.B_WEIGHT) << 10)
                 | entry(index_2, self.B_INDEX)
             )
-        return memory_addresss
+        return words
 
-    def _to_memh(self, memory_addresss: list[int]) -> str:
+    def _to_memh(self, words: list[int]) -> str:
         # one hex = 4 bits so entry in hex is B_ENTRY/4 hex wide
         digits = ceil(self.B_ENTRY / 4)
-        return "".join(format(memory_address, f"0{digits}x") + "\n" for memory_address in memory_addresss)
+        return "".join(format(word, f"0{digits}x") + "\n" for word in words)
 
     # TODO: This function is unecessary, general case of 1 core (default)
     # should automatically infer this from the existing logic
     # REMOVE!
     def create_weight_file(self, export_path: Path) -> Any:
-        """Write every neuron's neuron_param to one file, in neuron order."""
-        memory_addresss = [memory_address for neuron_param in self._neuron_data() for memory_address in self._memory_addresses(neuron_param)]
+        """Write every neuron's record to one file, in neuron order."""
+        words = [word for record in self._records() for word in self._words(record)]
         export_path.parent.mkdir(parents=True, exist_ok=True)
-        export_path.write_text(self._to_memh(memory_addresss))
+        export_path.write_text(self._to_memh(words))
         return export_path
 
     def split_weights(self, export_dir: Path, layer_index: int = 0) -> list[Path]:
@@ -329,22 +350,22 @@ class HiddenLayer(_Layer):
         export_dir = Path(export_dir) / f"layer_{layer_index}"
         export_dir.mkdir(parents=True, exist_ok=True)
 
-        neuron_params = self._neuron_data()
+        records = self._records()
         paths = []
         for core, (start, stop) in enumerate(self.core_ranges):
-            memory_addresss = [
-                memory_address for neuron_param in neuron_params[start:stop] for memory_address in self._memory_addresses(neuron_param)
+            words = [
+                word for record in records[start:stop] for word in self._words(record)
             ]
             path = export_dir / f"core_{core}.hex"
-            path.write_text(self._to_memh(memory_addresss))
+            path.write_text(self._to_memh(words))
             paths.append(path)
         return paths
 
     def core_address_counts(self) -> list[int]:
         """Words in each core's weight file, i.e. its bram's ADDR_COUNT."""
-        neuron_params = self._neuron_data()
+        records = self._records()
         return [
-            sum(neuron_param.memory_address_count for neuron_param in neuron_params[start:stop])
+            sum(record.word_count for record in records[start:stop])
             for start, stop in self.core_ranges
         ]
 
@@ -355,9 +376,9 @@ class HiddenLayer(_Layer):
         self, spikes: list[int], potentials: list[int] | None = None
     ) -> tuple[list[int], list[int]]:
         """Integer twin of one hardware timestep for this layer."""
-        neuron_params = self._neuron_data()
+        records = self._records()
         if potentials is None:
-            potentials = [neuron_param.potential for neuron_param in neuron_params]
+            potentials = [record.potential for record in records]
 
         mask = (1 << self.B_POTENTIAL) - 1
         out_spikes = []
@@ -365,23 +386,26 @@ class HiddenLayer(_Layer):
 
         # TODO: This should be generalised/inferred from what happens in the forward function.
         # To repeat this here is just a nice way of making things get out of sync
-        for neuron_param, current_potential in zip(neuron_params, potentials):
-            if current_potential > neuron_param.threshold:
+        # the way that should be done is by exposing from the "forward" function whatever this function exposes
+        # as properties from the class. That way this becomes redundant and those properties can be used accross
+        # testing for other purposes
+        for record, current_potential in zip(records, potentials):
+            if current_potential > record.threshold:
                 # The spike was visible last step; carry the surplus forward.
-                new = current_potential - neuron_param.threshold
+                new = current_potential - record.threshold
             else:
-                if current_potential < neuron_param.gate:
+                if current_potential < record.gate:
                     base = (
                         current_potential
-                        + ((neuron_param.gate - current_potential) >> neuron_param.refractory_period)
-                        + neuron_param.bias
+                        + ((record.gate - current_potential) >> record.refractory_period)
+                        + record.bias
                     )
                 else:
-                    base = current_potential - ((current_potential - neuron_param.gate) >> neuron_param.decay) + neuron_param.bias
+                    base = current_potential - ((current_potential - record.gate) >> record.decay) + record.bias
 
                 weight_sum = sum(
                     weight
-                    for source, weight in neuron_param.synapses
+                    for source, weight in record.synapses
                     if source < len(spikes) and spikes[source]
                 )
                 new = base + weight_sum
@@ -390,7 +414,7 @@ class HiddenLayer(_Layer):
                 new = max(0, new)
 
             new &= mask
-            out_spikes.append(int(new >= neuron_param.threshold))
+            out_spikes.append(int(new >= record.threshold))
             new_potentials.append(new)
 
         return out_spikes, new_potentials
@@ -506,6 +530,10 @@ module layer_{layer_index} #(
         running <= 1'b1;
       end
     end else begin
+      // core_rst falls one cycle after start, which is also the cycle the
+      // latched spike vector becomes visible. Waiting for it to fall before
+      // trusting core_ready keeps the pass from ending before it began.
+      core_rst <= 1'b0;
       if (!core_rst && &core_ready) begin
         running <= 1'b0;
         sOUTs   <= core_spikes;

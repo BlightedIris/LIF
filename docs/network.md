@@ -98,7 +98,7 @@ A neuron with no synapses still gets one empty weight word, because
 With inhibition on, the layer's own previous spikes sit above the previous
 layer's in the spike vector, so a synapse index of `in_features + j` is this
 layer's neuron *j*. That caps the total sources at `2**10 = 1024`; past that
-`_neuron_data()` raises `TooManySources` rather than silently writing an index that
+`_records()` raises `TooManySources` rather than silently writing an index that
 wraps.
 
 ## Changing the image

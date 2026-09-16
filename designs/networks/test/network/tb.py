@@ -153,7 +153,7 @@ class TestSignedWeights(unittest.TestCase):
         for index, layer in enumerate(network.layers[1:], start=1):
             weights = [
                 weight
-                for record in layer._neuron_data()
+                for record in layer._records()
                 for _, weight in record.synapses
             ]
             with self.subTest(layer=index):
@@ -165,8 +165,8 @@ class TestSignedWeights(unittest.TestCase):
         layer = network.layers[1]
         width = HiddenLayer.B_WEIGHT
 
-        for record in layer._neuron_data()[:8]:
-            words = layer._memory_addresses(record)
+        for record in layer._records()[:8]:
+            words = layer._words(record)
             pairs = record.synapses or [(0, 0)]
             for i in range(0, len(pairs), 2):
                 word = words[3 + i // 2]
@@ -184,7 +184,7 @@ class TestSignedWeights(unittest.TestCase):
         # unless the biases are actually negative.
         network = make_network([1, 1, 1])
         for index, layer in enumerate(network.layers[1:], start=1):
-            biases = [record.bias for record in layer._neuron_data()]
+            biases = [record.bias for record in layer._records()]
             with self.subTest(layer=index):
                 self.assertTrue(any(bias < 0 for bias in biases))
                 self.assertTrue(any(bias > 0 for bias in biases))
@@ -192,9 +192,9 @@ class TestSignedWeights(unittest.TestCase):
     def test_negative_biases_are_stored_in_twos_complement(self):
         network = make_network([1, 1, 1])
         layer = network.layers[1]
-        for record in layer._neuron_data():
+        for record in layer._records():
             if record.bias < 0:
-                word = layer._memory_addresses(record)[2]
+                word = layer._words(record)[2]
                 stored = (word >> 24) & 0xFFF
                 self.assertEqual(stored, record.bias & 0xFFF)
                 return
