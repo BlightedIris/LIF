@@ -174,9 +174,14 @@ class HiddenLayer(_Layer):
         )
 
     def forward(
-        self, spikes: torch.Tensor, state: torch.Tensor
-    ) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        input_currents = self.linear(spikes)
+        self, spikes: torch.Tensor, state: torch.Tensor, quantised = False
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        if quantised:
+            linear = self.linear.detached().int()
+            input_currents = linear(spikes)
+        else:
+            input_currents = self.linear(spikes)
+
         prev_spikes = self.prev_spikes
         if (
             prev_spikes is None
@@ -192,7 +197,8 @@ class HiddenLayer(_Layer):
         spikes, new_membrane_potential = self.neuron(input_currents, state)
 
         self.prev_spikes = spikes.detach()
-
+        if quantised:
+            return spikes, new_membrane_potential.int()
         return spikes, new_membrane_potential
 
     # BRAM packing in bits, must match decay_proto.sv's protocol contract:
@@ -229,12 +235,14 @@ class HiddenLayer(_Layer):
     # Redo it properly when picking this back up: hidden_layer.py,
     # designs/layers/test/hidden_layer/tb.py, designs/networks/test/network/tb.py
     # and docs/{handover,network}.md all have to move together.
+
     def _records(self) -> list[NeuronRecord]:
         """Decode this layer's trained parameters into hardware records."""
         # TODO: I think this is an interesting place to assert this but I think
         # it is necessary to identify a better way of verifying memory programatically
         # We need to come up with a way of doing something like a param by param
         # test between the network and the architecture
+
         limit = 1 << self.B_INDEX
         if self.spike_count > limit:
             raise TooManySources(
@@ -335,17 +343,7 @@ class HiddenLayer(_Layer):
         digits = ceil(self.B_ENTRY / 4)
         return "".join(format(word, f"0{digits}x") + "\n" for word in words)
 
-    # TODO: This function is unecessary, general case of 1 core (default)
-    # should automatically infer this from the existing logic
-    # REMOVE!
-    def create_weight_file(self, export_path: Path) -> Any:
-        """Write every neuron's record to one file, in neuron order."""
-        words = [word for record in self._records() for word in self._words(record)]
-        export_path.parent.mkdir(parents=True, exist_ok=True)
-        export_path.write_text(self._to_memh(words))
-        return export_path
-
-    def split_weights(self, export_dir: Path, layer_index: int = 0) -> list[Path]:
+    def create_weight_files(self, export_dir: Path, layer_index: int = 0) -> list[Path]:
         """Cut the layer's weights into one file per core."""
         export_dir = Path(export_dir) / f"layer_{layer_index}"
         export_dir.mkdir(parents=True, exist_ok=True)
@@ -372,7 +370,16 @@ class HiddenLayer(_Layer):
     # ------------------------------------------------------------------
     # reference model
     # ------------------------------------------------------------------
-    def reference_step(
+
+    def reference_step(self, spikes: torch.Tensor, states: torch.Tensor):
+        mask = (1 << self.B_POTENTIAL) - 1
+        spikes, new_states = self.forward(spikes, states, True)
+        new_states = torch.clamp(new_states, min=0, max=new_states)
+
+        new_states &= mask
+        return spikes, new_states
+
+    def reference_step_1(
         self, spikes: list[int], potentials: list[int] | None = None
     ) -> tuple[list[int], list[int]]:
         """Integer twin of one hardware timestep for this layer."""
@@ -389,6 +396,9 @@ class HiddenLayer(_Layer):
         # the way that should be done is by exposing from the "forward" function whatever this function exposes
         # as properties from the class. That way this becomes redundant and those properties can be used accross
         # testing for other purposes
+        # maybe the solution is to create a "quantize" function that takes in the params of the layer, quantises them
+        # And then we run the neuron's forward function through them?
+
         for record, current_potential in zip(records, potentials):
             if current_potential > record.threshold:
                 # The spike was visible last step; carry the surplus forward.

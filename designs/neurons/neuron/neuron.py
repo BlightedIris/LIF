@@ -68,7 +68,7 @@ class Neuron(_Neuron):
             if not isinstance(kwargs["out_features"],int) or not isinstance(kwargs["in_features"], int):
                 raise InterfaceMismatch("{\ninterface: NeuronInterface,\n in_features: int,\n out_features: int\n}",
                                   kwargs)
-    
+
             self.interface = NeuronInterface(
                 name="decay_calc", 
                 decay=torch.rand((kwargs["out_features"],), dtype=torch.float32),
@@ -89,34 +89,17 @@ class Neuron(_Neuron):
     def forward(
         self, inp: torch.Tensor, state: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        # decay and refractory_power are shift amounts in the hardware
-        # (decay_calc.sv does `seed - ((seed - gate) >> decay)`), so this
-        # divides by two to that power rather than by the value itself.
-        # Rounding them through a straight-through estimator means training
-        # sees the same integer shift the export will round them to, instead of
-        # learning a fractional one that cannot survive the trip.
         decay = torch.pow(2.0, _round_ste(self.decay))
         refractory_power = torch.pow(2.0, _round_ste(self.refractory_power))
 
-        # Leak towards the gate from above, climb back towards it from below.
-        # Branchless so both sides stay differentiable.
         v_leaked = torch.where(
             state > self.gate,
             state - (state - self.gate) / decay,
             state + (self.gate - state) / refractory_power,
         )
 
-        # Integrate this timestep's current, which already carries the bias
-        # through MaskedLinear. The membrane floors at rest: inhibition can
-        # drive the sum under, and the potential the hardware stores is
-        # unsigned, so it cannot go negative there either.
         v_integrated = (v_leaked + inp).clamp(min=0.0)
 
-        # Reset by subtraction, one step late, which is what decay_calc.sv
-        # does. A neuron that crossed the threshold last step spends this one
-        # shedding it and ignores its input - that is the refractory step - and
-        # the surplus above the threshold is carried forward rather than thrown
-        # away, which is what keeps the firing rate proportional to the drive.
         fired_last_step = (state > self.threshold).detach()
         v_new = torch.where(fired_last_step, state - self.threshold, v_integrated)
 
