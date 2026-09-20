@@ -78,3 +78,14 @@ Make what exists easier to read. Candidates noticed while working, not a plan:
 There are currently no tests for the hardware of:
 - hidden layer
 
+
+## 7. Tie the cleanup step to the test step
+
+Cleanup step is tied to the test step. Any path provided should check for an
+existing `cpp` dir (and any other generated artifacts) and delete them prior to
+starting any compilation step.
+
+Found the hard way on 2026-09-20: a stale `designs/layers/test/input_layer/cpp`
+made `test_generated_module_passes_the_rtl_bench` fail with WIDTHTRUNC warnings
+against `input_layer.sv`, reproducibly, while a clean checkout of the same
+commit passed. It reads as a source regression and costs a bisect to find.
