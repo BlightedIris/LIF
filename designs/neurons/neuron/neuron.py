@@ -100,7 +100,7 @@ class Neuron(_Neuron):
 
         v_integrated = (v_leaked + inp).clamp(min=0.0)
 
-        fired_last_step = (state > self.threshold).detach()
+        fired_last_step = (state >= self.threshold).detach()
         v_new = torch.where(fired_last_step, state - self.threshold, v_integrated)
 
         # Threshold is a surrogate gradient function

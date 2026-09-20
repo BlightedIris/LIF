@@ -11,7 +11,7 @@ from ptsv.classes.primitives.layer import LayerHookup, _Layer, _LayerInterface
 from ptsv.classes.primitives.masked_linear import MaskedLinear
 from torch import nn
 
-from ..neurons.neuron.neuron import Neuron
+from ..neurons.neuron.neuron import Neuron, NeuronInterface
 
 
 @dataclass
@@ -25,12 +25,40 @@ class DecayProto:
     THRESHOLD_DEPTH: int | Callable
 
 
+# BRAM packing in bits, must match decay_proto.sv's protocol contract:
+# Address 1: { potential(24), pad, synapse_count(12) }
+# Address 2: { gate(18), threshold(18) }
+# Address 3: { bias(12), decay(12), refractory_period(12) }
+# Address 4+: { weight(8), index(10), weight(8), index(10) }
+@dataclass
+class MemoryLayout:
+    B_ENTRY = 36
+    B_POTENTIAL = 24
+    B_SYNAPSE_COUNT = 12
+    B_GATE = 18
+    B_THRESHOLD = 18
+    B_DECAY = 12
+    B_REFRACTORY_PERIOD = 12
+    B_BIAS = 12
+    B_WEIGHT = 8
+    B_INDEX = 10
+    # Decay proto
+    ENTRY_DEPTH = 36
+    POTENTIAL_DEPTH = 24
+    GATE_DEPTH = 18
+    DECAY_DEPTH = 12
+    REFRACTORY_POWER_DEPTH = 12
+    BIAS_DEPTH = 12
+    THRESHOLD_DEPTH = 18
+
+
 @dataclass
 class HiddenLayerInterface(_LayerInterface):
     neuron: Neuron
     linear: MaskedLinear
     name: str
     decay_proto: DecayProto
+    memory_layout: MemoryLayout
     core_count: int = 1
 
 
@@ -38,6 +66,11 @@ class BAD_KWARG(Exception):
     def __init__(self, msg, *args: object) -> None:
         super().__init__(*args)
         self.msg = msg
+
+
+class InsuficientResolution(Exception):
+    """Insuficient bits used to represent a property or value"""
+
 
 class TooManySources(Exception):
     """More source neurons than a synapse index can address."""
@@ -100,7 +133,8 @@ class HiddenLayer(_Layer):
                 in_features=in_features, out_features=neuron_count, sparsity=sparsity
             )
             neuron: Neuron = Neuron(in_features=in_features, out_features=neuron_count)
-
+            self.memory = MemoryLayout()
+            self.scaling_factor = self.memory.POTENTIAL_DEPTH
             self.interface: HiddenLayerInterface = HiddenLayerInterface(
                 io=[],
                 params=[],
@@ -113,21 +147,64 @@ class HiddenLayer(_Layer):
                 inhibition=inhibition,
                 name="hidden_layer",
                 decay_proto=DecayProto(
-                    ENTRY_DEPTH=36,
-                    POTENTIAL_DEPTH=24,
-                    GATE_DEPTH=18,
-                    DECAY_DEPTH=12,
-                    REFRACTORY_POWER_DEPTH=12,
-                    BIAS_DEPTH=12,
-                    THRESHOLD_DEPTH=18,
+                    ENTRY_DEPTH=self.memory.ENTRY_DEPTH,
+                    POTENTIAL_DEPTH=self.memory.POTENTIAL_DEPTH,
+                    GATE_DEPTH=self.memory.GATE_DEPTH,
+                    DECAY_DEPTH=self.memory.DECAY_DEPTH,
+                    REFRACTORY_POWER_DEPTH=self.memory.REFRACTORY_POWER_DEPTH,
+                    BIAS_DEPTH=self.memory.BIAS_DEPTH,
+                    THRESHOLD_DEPTH=self.memory.THRESHOLD_DEPTH,
                 ),
                 core_count=core_count,
+                memory_layout=self.memory,
             )
 
         self.set_core_count(self.interface.core_count)
 
         self.linear = self.interface.linear
         self.neuron = self.interface.neuron
+
+    def in_range(self, property: torch.Tensor, bit_depth: int, signed: bool):
+        property_value = property * self.scaling_factor
+        if signed:
+            value_range = (-(1 << bit_depth - 1), 1 << bit_depth - 1)
+            return not (
+                (property_value < value_range[0]).any()
+                or (property_value > value_range[1]).any()
+            )
+        value_range = (1 << bit_depth) - 1
+        return not (property_value > value_range).any()
+
+    def check_depths(self):
+        index_depth = 1 << self.memory.B_INDEX
+        synapse_count = (
+            self.linear.weights.count_nonzero().item() + self.linear.in_features
+            if self.interface.inhibition
+            else self.linear.weights.count_nonzero().item()
+        )
+        if synapse_count > index_depth:
+            raise TooManySources(
+                "Connection indexes cannot be represented by the current bit depth of B_INDEX."
+            )
+        biases = self.linear.biases.sum()
+        if not self.in_range(biases, self.memory.B_BIAS, True):
+            raise InsuficientResolution("Cannot represent biases accurately")
+        if not self.in_range(self.linear.weights, self.memory.B_WEIGHT, True):
+            raise InsuficientResolution("Cannot represent the weights accurately")
+        if not self.in_range(self.neuron.threshold, self.memory.B_THRESHOLD, False):
+            raise InsuficientResolution("Cannot represent threhsholds accurately")
+        if not self.in_range(self.neuron.gate, self.memory.B_GATE, False):
+            raise InsuficientResolution("Cannot represent gates accurately")
+        if not self.in_range(self.neuron.decay, self.memory.B_DECAY, False):
+            raise InsuficientResolution("Cannot represent decays accurately")
+        if not self.in_range(
+            self.neuron.refractory_power,
+            self.memory.B_REFRACTORY_PERIOD,
+            False,
+        ):
+            raise InsuficientResolution(
+                "Cannot represent refractory_periods accurately"
+            )
 
     def set_core_count(self, core_count: int) -> None:
         """Tell the layer how many neuron_calc cores to spread itself over.
@@ -174,14 +251,13 @@ class HiddenLayer(_Layer):
         )
 
     def forward(
-        self, spikes: torch.Tensor, state: torch.Tensor, quantised = False
+        self, spikes: torch.Tensor, state: torch.Tensor, quantized=False
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        if quantised:
-            linear = self.linear.detached().int()
-            input_currents = linear(spikes)
-        else:
-            input_currents = self.linear(spikes)
+        linear = self.qlinear if quantized else self.linear
+        inhib = self.qinhib if quantized else self.inhib
+        neuron = self.qneuron if quantized else self.neuron
 
+        input_currents = linear(spikes)
         prev_spikes = self.prev_spikes
         if (
             prev_spikes is None
@@ -192,41 +268,23 @@ class HiddenLayer(_Layer):
             prev_spikes = torch.zeros_like(state)
             self.prev_spikes = prev_spikes
 
-        state = state + prev_spikes @ self.inhib.T
+        if self.interface.inhibition:
+            state = state + prev_spikes @ inhib.T
 
-        spikes, new_membrane_potential = self.neuron(input_currents, state)
+        spikes, new_membrane_potential = neuron(input_currents, state)
 
         self.prev_spikes = spikes.detach()
-        if quantised:
-            return spikes, new_membrane_potential.int()
         return spikes, new_membrane_potential
 
-    # BRAM packing in bits, must match decay_proto.sv's protocol contract:
-    # Address 1: { potential(24), pad, synapse_count(12) }
-    # Address 2: { gate(18), threshold(18) }
-    # Address 3: { bias(12), decay(12), refractory_period(12) }
-    # Address 4+: { weight(8), index(10), weight(8), index(10) }
-    B_ENTRY = 36
-    B_POTENTIAL = 24
-    B_SYNAPSE_COUNT = 12
-    B_GATE = 18
-    B_THRESHOLD = 18
-    B_DECAY = 12
-    B_REFRACTORY_PERIOD = 12
-    B_BIAS = 12
-    B_WEIGHT = 8
-    B_INDEX = 10
-
     @staticmethod
-    def clamp(value, width: int) -> int:
+    def clamp(value: torch.Tensor, width: int) -> torch.Tensor:
         """Fit a trained value into an unsigned field."""
-        return max(0, min(int(value), (1 << width) - 1))
+        return torch.clamp(value, 0, (1 << width) - 1)
 
     @staticmethod
-    def clamp_signed(value, width: int) -> int:
+    def clamp_signed(value: torch.Tensor, width: int) -> torch.Tensor:
         """Fit a trained value into a two's complement field of width-1 length."""
-        limit = 1 << (width - 1)
-        return max(-limit, min(int(value), limit - 1))
+        return torch.clamp(value, -(1 << width - 1), (1 << width - 1) - 1)
 
     # TODO: Naming reverted to the old scheme (_neuron_data -> _records) to get the
     # pipeline green again. The rename to the memory-oriented names was applied as a
@@ -243,14 +301,6 @@ class HiddenLayer(_Layer):
         # We need to come up with a way of doing something like a param by param
         # test between the network and the architecture
 
-        limit = 1 << self.B_INDEX
-        if self.spike_count > limit:
-            raise TooManySources(
-                f"{self.spike_count} source neurons need more than "
-                f"{self.B_INDEX} index bits (max {limit}). Widen B_INDEX and "
-                "the weight word packing in decay_proto.sv together."
-            )
-
         mask = self.linear.mask.detach().cpu()
         weights = self.linear.weights.detach().cpu() * mask
         biases = self.linear.biases.detach().cpu()
@@ -260,7 +310,10 @@ class HiddenLayer(_Layer):
         for neuron_idx in range(self.interface.neuron_count):
             row = weights[neuron_idx]
             synapses = [
-                (int(source), self.clamp_signed(row[source].item(), self.B_WEIGHT))
+                (
+                    int(source),
+                    self.clamp_signed(row[source].item(), self.memory.B_WEIGHT),
+                )
                 for source in row.nonzero(as_tuple=True)[0].tolist()
             ]
 
@@ -272,7 +325,9 @@ class HiddenLayer(_Layer):
                 synapses += [
                     (
                         self.interface.in_features + int(source),
-                        self.clamp_signed(inhib_row[source].item(), self.B_WEIGHT),
+                        self.clamp_signed(
+                            inhib_row[source].item(), self.memory.B_WEIGHT
+                        ),
                     )
                     for source in inhib_row.nonzero(as_tuple=True)[0].tolist()
                 ]
@@ -284,16 +339,25 @@ class HiddenLayer(_Layer):
                 # as part of our workflows/logs
                 NeuronRecord(
                     potential=0,
-                    synapse_count=self.clamp(len(synapses), self.B_SYNAPSE_COUNT),
-                    gate=self.clamp(self.neuron.gate[neuron_idx].item(), self.B_GATE),
-                    threshold=self.clamp(
-                        self.neuron.threshold[neuron_idx].item(), self.B_THRESHOLD
+                    synapse_count=self.clamp(
+                        len(synapses), self.memory.B_SYNAPSE_COUNT
                     ),
-                    bias=self.clamp_signed(biases[neuron_idx].sum().item(), self.B_BIAS),
-                    decay=self.clamp(self.neuron.decay[neuron_idx].item(), self.B_DECAY),
+                    gate=self.clamp(
+                        self.neuron.gate[neuron_idx].item(), self.memory.B_GATE
+                    ),
+                    threshold=self.clamp(
+                        self.neuron.threshold[neuron_idx].item(),
+                        self.memory.B_THRESHOLD,
+                    ),
+                    bias=self.clamp_signed(
+                        biases[neuron_idx].sum().item(), self.memory.B_BIAS
+                    ),
+                    decay=self.clamp(
+                        self.neuron.decay[neuron_idx].item(), self.memory.B_DECAY
+                    ),
                     refractory_period=self.clamp(
                         self.neuron.refractory_power[neuron_idx].item(),
-                        self.B_REFRACTORY_PERIOD,
+                        self.memory.B_REFRACTORY_PERIOD,
                     ),
                     synapses=synapses,
                 )
@@ -307,21 +371,33 @@ class HiddenLayer(_Layer):
     # Redo it properly when picking this back up: hidden_layer.py,
     # designs/layers/test/hidden_layer/tb.py, designs/networks/test/network/tb.py
     # and docs/{handover,network}.md all have to move together.
-    def _words(self, record: NeuronRecord) -> list[int]:
+    def _words(self, qlinear, qneuron, qinhib: torch.Tensor) -> list[int]:
         """Render one record as the bram words the hardware streams."""
 
         def entry(value: int, width: int) -> int:
             return int(value) & ((1 << width) - 1)
 
-        words = [
-            (entry(record.potential, self.B_POTENTIAL) << 12)
-            | entry(record.synapse_count, self.B_SYNAPSE_COUNT),
-            (entry(record.gate, self.B_GATE) << 18)
-            | entry(record.threshold, self.B_THRESHOLD),
-            (entry(record.bias, self.B_BIAS) << 24)
-            | (entry(record.decay, self.B_DECAY) << 12)
-            | entry(record.refractory_period, self.B_REFRACTORY_PERIOD),
-        ]
+        for neuron_idx in range(self.interface.neuron_count):
+            row = weights[neuron_idx]
+            synapses = [
+                (
+                    int(source),
+                    self.clamp_signed(row[source].item(), self.memory.B_WEIGHT),
+                )
+                for source in row.nonzero(as_tuple=True)[0].tolist()
+            ]
+            words = [
+                (entry(0, self.memory.B_POTENTIAL) << 12)
+                | entry(
+                    int(self.qlinear.weights[neuron_idx].count_nonzero().item()),
+                    self.memory.B_SYNAPSE_COUNT,
+                ),
+                (entry(record.gate, self.memory.B_GATE) << 18)
+                | entry(record.threshold, self.memory.B_THRESHOLD),
+                (entry(record.bias, self.memory.B_BIAS) << 24)
+                | (entry(record.decay, self.memory.B_DECAY) << 12)
+                | entry(record.refractory_period, self.memory.B_REFRACTORY_PERIOD),
+            ]
 
         # Pack two (weight, source index) pairs into each address. An empty
         # second slot is a weight of zero, which contributes nothing whatever
@@ -331,16 +407,16 @@ class HiddenLayer(_Layer):
             index_1, weight_1 = pairs[i]
             index_2, weight_2 = pairs[i + 1] if i + 1 < len(pairs) else (0, 0)
             words.append(
-                (entry(weight_1, self.B_WEIGHT) << 28)
-                | (entry(index_1, self.B_INDEX) << 18)
-                | (entry(weight_2, self.B_WEIGHT) << 10)
-                | entry(index_2, self.B_INDEX)
+                (entry(weight_1, self.memory.B_WEIGHT) << 28)
+                | (entry(index_1, self.memory.B_INDEX) << 18)
+                | (entry(weight_2, self.memory.B_WEIGHT) << 10)
+                | entry(index_2, self.memory.B_INDEX)
             )
         return words
 
     def _to_memh(self, words: list[int]) -> str:
         # one hex = 4 bits so entry in hex is B_ENTRY/4 hex wide
-        digits = ceil(self.B_ENTRY / 4)
+        digits = ceil(self.memory.B_ENTRY / 4)
         return "".join(format(word, f"0{digits}x") + "\n" for word in words)
 
     def create_weight_files(self, export_dir: Path, layer_index: int = 0) -> list[Path]:
@@ -371,63 +447,74 @@ class HiddenLayer(_Layer):
     # reference model
     # ------------------------------------------------------------------
 
-    def reference_step(self, spikes: torch.Tensor, states: torch.Tensor):
-        mask = (1 << self.B_POTENTIAL) - 1
-        spikes, new_states = self.forward(spikes, states, True)
-        new_states = torch.clamp(new_states, min=0, max=new_states)
+    def reference_step(self, spikes, states):
+        if self.qlinear is None or self.neuron is None:
+            self.quantize()
+        # INFO: Serves to make sure that the final potential is always a number we can represent
+        # or an overflow
+        mask = (1 << self.memory.B_POTENTIAL) - 1
+        spikes, states = self.forward(spikes, states, True)
+        states = states.floor().long()
+        states &= mask
+        return spikes, states
 
-        new_states &= mask
-        return spikes, new_states
+    def quantize(self):
+        quantized_weights = self.clamp_signed(
+            (self.linear.weights * self.scaling_factor * self.linear.mask)
+            .round()
+            .clone(),
+            self.memory.B_WEIGHT,
+        )
+        quantized_biases = self.clamp_signed(
+            (self.linear.biases * self.scaling_factor).round().clone(),
+            self.memory.B_BIAS,
+        )
+        quantized_gate = self.clamp(
+            (self.neuron.gate * self.scaling_factor).round().clone(), self.memory.B_GATE
+        )
+        quantized_threshold = self.clamp(
+            (self.neuron.threshold * self.scaling_factor).round().clone(),
+            self.memory.B_THRESHOLD,
+        )
+        quantized_decay = self.clamp(
+            self.neuron.decay.round().clamp(min=0).clone(), self.memory.B_DECAY
+        )
+        quantized_refractory_period = self.clamp(
+            self.neuron.refractory_power.round().clamp(min=0).clone(),
+            self.memory.B_REFRACTORY_PERIOD,
+        )
+        quantized_inhib = None
+        if self.interface.inhibition:
+            quantized_inhib = self.clamp_signed(
+                self.inhib.round().clone(), self.memory.B_WEIGHT
+            )
+        quantized_neuron = Neuron(
+            interface=NeuronInterface(
+                decay=quantized_decay,
+                gate=quantized_gate,
+                io=self.neuron.interface.io,
+                name=self.neuron.interface.name,
+                params=self.neuron.interface.params,
+                sv=self.neuron.interface.sv,
+                threshold=quantized_threshold,
+                refractory_power=quantized_refractory_period,
+            )
+        )
+        quantized_linear = MaskedLinear(
+            in_features=self.linear.in_features,
+            out_features=self.linear.out_features,
+            sparsity=self.interface.sparsity,
+        )
 
-    def reference_step_1(
-        self, spikes: list[int], potentials: list[int] | None = None
-    ) -> tuple[list[int], list[int]]:
-        """Integer twin of one hardware timestep for this layer."""
-        records = self._records()
-        if potentials is None:
-            potentials = [record.potential for record in records]
+        quantized_linear.weights.data = quantized_weights
+        quantized_linear.biases.data = quantized_biases
+        quantized_linear.mask.data = self.linear.mask.clone()
 
-        mask = (1 << self.B_POTENTIAL) - 1
-        out_spikes = []
-        new_potentials = []
+        self.qlinear = quantized_linear
+        self.qinhib = quantized_inhib
+        self.qneuron = quantized_neuron
 
-        # TODO: This should be generalised/inferred from what happens in the forward function.
-        # To repeat this here is just a nice way of making things get out of sync
-        # the way that should be done is by exposing from the "forward" function whatever this function exposes
-        # as properties from the class. That way this becomes redundant and those properties can be used accross
-        # testing for other purposes
-        # maybe the solution is to create a "quantize" function that takes in the params of the layer, quantises them
-        # And then we run the neuron's forward function through them?
-
-        for record, current_potential in zip(records, potentials):
-            if current_potential > record.threshold:
-                # The spike was visible last step; carry the surplus forward.
-                new = current_potential - record.threshold
-            else:
-                if current_potential < record.gate:
-                    base = (
-                        current_potential
-                        + ((record.gate - current_potential) >> record.refractory_period)
-                        + record.bias
-                    )
-                else:
-                    base = current_potential - ((current_potential - record.gate) >> record.decay) + record.bias
-
-                weight_sum = sum(
-                    weight
-                    for source, weight in record.synapses
-                    if source < len(spikes) and spikes[source]
-                )
-                new = base + weight_sum
-
-                # No such thing as a negative potential in hardware land
-                new = max(0, new)
-
-            new &= mask
-            out_spikes.append(int(new >= record.threshold))
-            new_potentials.append(new)
-
-        return out_spikes, new_potentials
+        self.check_depths()
 
     # ------------------------------------------------------------------
     # generation
@@ -468,9 +555,9 @@ class HiddenLayer(_Layer):
       .REFRACTORY_POWER_DEPTH({proto.REFRACTORY_POWER_DEPTH}),
       .BIAS_DEPTH({proto.BIAS_DEPTH}),
       .THRESHOLD_DEPTH({proto.THRESHOLD_DEPTH}),
-      .CONNECTION_DEPTH({self.B_SYNAPSE_COUNT}),
-      .WEIGHT_DEPTH({self.B_WEIGHT}),
-      .INDEX_DEPTH({self.B_INDEX}),
+      .CONNECTION_DEPTH({self.memory.B_SYNAPSE_COUNT}),
+      .WEIGHT_DEPTH({self.memory.B_WEIGHT}),
+      .INDEX_DEPTH({self.memory.B_INDEX}),
       .WRITE_FIFO_DEPTH(WriteFifoDepth)
   ) core_{core} (
       .clk(clk),
